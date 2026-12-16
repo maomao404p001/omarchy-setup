@@ -9,7 +9,7 @@ screensaver uses, ../../cat-screensaver/sprites-<coat>/.
   python3 coats.py            all three
   python3 coats.py calico     just one
 """
-import math, os, sys
+import math, os, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "source"))
 from pngio import read_png, write_png
@@ -171,6 +171,8 @@ def main():
             for name in names:
                 write_png(os.path.join(dst, name + ".png"), recolour(name, coat, os.path.join(PET, "sprites")))
         print(coat, "ok")
+    # the desktop cat's eating pose is cut from each coat's walk0
+    subprocess.run([sys.executable, "-B", os.path.join(os.path.dirname(os.path.abspath(__file__)), "gen_eat.py")], check=True)
 
 if __name__ == "__main__":
     main()

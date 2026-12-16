@@ -1,14 +1,27 @@
 #!/bin/bash
 # Bar control for the desktop cat (~/.local/share/desktop-cat).
-#   cat.sh status | show | hide | summon | trip | sleep | pet | saver | coat <ginger|tuxedo|white|calico>
+#   cat.sh status | show | hide | summon | trip | sleep | pet | feed | saver | coat <ginger|tuxedo|white|calico>
 # saver starts the cat screensaver (~/.local/share/cat-screensaver) now.
-# Prints "on" or "off" and the coat ("on calico") after every action.
-# The coat is kept in ~/.config/omarchy/cat.json, which both cats read live.
+#   cat.sh rest <off|30|60|120|180>   the screen-time break reminder (the giant cat), in minutes;
+#                                     2 hours unless set
+# Prints "on" or "off", the coat and the reminder ("on calico rest-120", "on calico rest-off")
+# after every action.
+# Both are kept in ~/.config/omarchy/cat.json, which the cats read live.
 QML="$HOME/.local/share/desktop-cat/shell.qml"
 running() { pgrep -f -- "--path $QML" >/dev/null; }
 ipc() { quickshell -p "$QML" ipc call cat "$@" >/dev/null 2>&1; }
 COATFILE="$HOME/.config/omarchy/cat.json"
 coat() { sed -n 's/.*"coat"[[:space:]]*:[[:space:]]*"\([a-z]*\)".*/\1/p' "$COATFILE" 2>/dev/null | head -1 | grep -E '^(ginger|tuxedo|white|calico)$' || echo ginger; }
+rest() {   # off, or the minutes (120 unless set)
+  grep -qE '"restReminder"[[:space:]]*:[[:space:]]*false' "$COATFILE" 2>/dev/null && { echo off; return; }
+  sed -n 's/.*"restMinutes"[[:space:]]*:[[:space:]]*\([0-9]*\).*/\1/p' "$COATFILE" 2>/dev/null | head -1 | grep -E '^(30|60|120|180)$' || echo 120
+}
+save() {   # save <coat> <off|minutes>
+  mkdir -p "$(dirname "$COATFILE")"
+  local r=true m=$2; [[ $2 == off ]] && { r=false; m=$(rest_minutes); }
+  printf '{\n  "coat": "%s",\n  "restReminder": %s,\n  "restMinutes": %s\n}\n' "$1" "$r" "$m" > "$COATFILE.tmp" && mv "$COATFILE.tmp" "$COATFILE"
+}
+rest_minutes() { sed -n 's/.*"restMinutes"[[:space:]]*:[[:space:]]*\([0-9]*\).*/\1/p' "$COATFILE" 2>/dev/null | head -1 | grep -E '^(30|60|120|180)$' || echo 120; }
 
 case "${1:-status}" in
   status) ;;
@@ -23,14 +36,19 @@ case "${1:-status}" in
   trip)   running && ipc trip ;;
   sleep)  running && ipc mode sleep ;;
   pet)    running && ipc pet ;;
+  feed)   running && ipc feed ;;
   coat)
     case "${2:-}" in
-      ginger|tuxedo|white|calico)
-        mkdir -p "$(dirname "$COATFILE")"
-        printf '{\n  "coat": "%s"\n}\n' "$2" > "$COATFILE.tmp" && mv "$COATFILE.tmp" "$COATFILE" ;;
+      ginger|tuxedo|white|calico) save "$2" "$(rest)" ;;
       *) echo "coat: ginger, tuxedo, white or calico" >&2; exit 2 ;;
     esac ;;
+  rest)
+    case "${2:-}" in
+      on) save "$(coat)" 120 ;;
+      off|30|60|120|180) save "$(coat)" "$2" ;;
+      *) echo "rest: off, 30, 60, 120 or 180 (minutes)" >&2; exit 2 ;;
+    esac ;;
   saver)  quickshell -p "$HOME/.local/share/cat-screensaver/shell.qml" ipc call catsaver start >/dev/null 2>&1 ;;
-  *) echo "usage: cat.sh status|show|hide|summon|trip|sleep|pet|saver|coat <name>" >&2; exit 2 ;;
+  *) echo "usage: cat.sh status|show|hide|summon|trip|sleep|pet|feed|saver|coat <name>|rest <off|30|60|120|180>" >&2; exit 2 ;;
 esac
-echo "$(running && echo on || echo off) $(coat)"
+echo "$(running && echo on || echo off) $(coat) rest-$(rest)"

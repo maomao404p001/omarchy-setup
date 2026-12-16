@@ -20,6 +20,8 @@ BarWidget {
   property string action: "status"
   property string actionArg: ""
   property string coat: "ginger"
+  property string rest: "120"                         // "off" or minutes; 2 hours unless set
+  readonly property var rests: ["off", "30", "60", "120", "180"]
   readonly property var coats: ["ginger", "tuxedo", "white", "calico"]
 
   function close() {
@@ -45,13 +47,14 @@ BarWidget {
              .concat(root.actionArg ? [root.actionArg] : [])
     stdout: StdioCollector { id: result; waitForEnd: true }
     onExited: function(exitCode) {
-      const m = /^(on|off) (ginger|tuxedo|white|calico)$/.exec(result.text.trim())
+      const m = /^(on|off) (ginger|tuxedo|white|calico) rest-(off|30|60|120|180)$/.exec(result.text.trim())
       if (exitCode !== 0 || !m) {
         root.failed = true
         return
       }
       root.catOn = m[1] === "on"
       root.coat = m[2]
+      root.rest = m[3]
     }
   }
 
@@ -130,7 +133,7 @@ BarWidget {
       }
 
       Repeater {
-        model: root.catOn ? ["summon", "trip", "sleep", "pet"] : []
+        model: root.catOn ? ["summon", "feed", "trip", "sleep", "pet"] : []
 
         Button {
           required property string modelData
@@ -144,6 +147,31 @@ BarWidget {
             root.run(modelData)
             if (modelData === "summon" || modelData === "trip")
               root.close()
+          }
+        }
+      }
+
+      // the screen-time break reminder: a giant cat playing with its toy mouse
+      Label {
+        text: strings.t("rest")
+        opacity: 0.7
+      }
+      Row {
+        id: restRow
+        width: parent.width
+        spacing: Style.space(4)
+        Repeater {
+          model: root.rests
+          Button {
+            required property string modelData
+            width: (restRow.width - restRow.spacing * (root.rests.length - 1)) / root.rests.length
+            focusable: true
+            bordered: true
+            selected: root.rest === modelData
+            text: strings.t("rest." + modelData)
+            foreground: Commons.Color.popups.text
+            enabled: !request.running
+            onClicked: root.run("rest", modelData)
           }
         }
       }

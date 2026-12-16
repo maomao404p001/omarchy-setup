@@ -37,6 +37,7 @@ ShellRoot {
     readonly property real walkSpeed: 34   // screen px per second
     readonly property real trotSpeed: 75
     readonly property real tripSpeed: 52   // walking to another monitor
+    readonly property real runSpeed: 230   // running over when called
     readonly property real tripChance: 0.22
     readonly property real stride: 2 * px  // distance per walk-cycle frame, so feet don't slide
 
@@ -82,11 +83,16 @@ ShellRoot {
         watchChanges: true
         onFileChanged: reload()
         onLoaded: {
-            let c = "ginger"
-            try { c = String(JSON.parse(text()).coat || "ginger") } catch (e) {}
+            let c = "ginger", r = true, m = 120
+            try {
+                const j = JSON.parse(text()); c = String(j.coat || "ginger"); r = j.restReminder !== false
+                if ([30, 60, 120, 180].indexOf(Number(j.restMinutes)) >= 0) m = Number(j.restMinutes)
+            } catch (e) {}
+            root.restMinutes = m
             root.coat = ["ginger", "tuxedo", "white", "calico"].indexOf(c) >= 0 ? c : "ginger"
+            root.restReminder = r
         }
-        onLoadFailed: root.coat = "ginger"
+        onLoadFailed: { root.coat = "ginger"; root.restReminder = true; root.restMinutes = 120 }
     }
     property bool debugDrag: false   // true: log every drag step (for debugging the drag)
     function dbg(m) { if (debugDrag) console.log("[cat] " + m) }
@@ -118,6 +124,8 @@ ShellRoot {
     property bool walkEnding: false
     property bool pendingTurn: false
     property string afterWalk: ""
+    property bool summoned: false     // running over to the pointer
+    property real summonX: NaN        // where the pointer was (global x), to look at on arrival
     property real walkGoal: NaN       // global x it is heading for on a trip (NaN = just strolling)
 
     property int tailStep: 0
@@ -164,6 +172,7 @@ ShellRoot {
     function setMode(m) {
         mode = m
         frame = 0
+        summoned = false                                    // any new mode ends a run over (summonTo sets it again)
         switch (m) {
         case "walk":     modeTicks = rand(32, 120); break   // 4 – 15 s
         case "annoyed":  modeTicks = rand(14, 22); break    // trot away ~2 s
@@ -173,6 +182,8 @@ ShellRoot {
         case "happy":    modeTicks = 18; break
         case "startled": modeTicks = 7; break
         case "land":     modeTicks = 5; break
+        case "eat":      modeTicks = 30; break               // about 4 s, three bites
+        case "toy":      modeTicks = 100; break              // kept up while the reminder is on
         default:         modeTicks = 0                      // held / fall: driven by the mouse
         }
         walkGoal = NaN
@@ -202,21 +213,31 @@ ShellRoot {
         modeTicks = 0
     }
 
-    // drop the cat from above, just beside global x `cx` (the pointer)
+    // run along the floor to just beside global x `cx` (the pointer), then sit and look at it
     function summonTo(cx) {
         const t = screenAt(cx)
         if (!t) return
         if (!placed) tick()
-        dragging = false
-        fallAnim.stop()
-        const side = cx - catW - 40 >= t.x ? -1 : 1        // land next to the pointer, not under it
-        gx = clamp(Math.round(side < 0 ? cx - catW - 40 : cx + 40), Math.max(minX, t.x), Math.min(maxX, t.x + t.width - catW))
-        xf = gx
-        dir = cx > gx + catW / 2 ? 1 : -1                   // looking at you
-        setMode("held")
-        elev = maxElevFor(t) * 0.7
-        drop()
+        if (dragging) return                                // it is in your hand already
+        if (mode === "fall") { pendingSummonX = cx; return } // land first, then come
+        // stop beside the pointer on the side the cat is coming from, not under it
+        const fromLeft = gx + catW / 2 < cx
+        let goal = fromLeft ? cx - catW - 30 : cx + 30
+        goal = clamp(Math.round(goal), Math.max(minX, t.x), Math.min(maxX, t.x + t.width - catW))
+        summonX = cx
+        if (Math.abs(goal - gx) < 16) {                     // already here: just look up
+            dir = cx > gx + catW / 2 ? 1 : -1
+            setMode("sit")
+            return
+        }
+        setMode("walk")
+        walkGoal = goal
+        dir = goal > gx ? 1 : -1
+        modeTicks = 0
+        afterWalk = "sit"
+        summoned = true
     }
+    property real pendingSummonX: NaN
 
     function stopWalking(next) {
         if (!moving) return
@@ -226,6 +247,11 @@ ShellRoot {
 
     function finishWalk() {
         speed = 0
+        if (summoned) {
+            summoned = false
+            pendingTurn = false
+            if (!isNaN(summonX)) dir = summonX > gx + catW / 2 ? 1 : -1   // looking at you
+        }
         if (afterWalk !== "") { const n = afterWalk; setMode(n); return }
         if (pendingTurn) { setMode("stand"); return }
         if (mode === "annoyed") { setMode("sit"); return }
@@ -270,6 +296,14 @@ ShellRoot {
         case "sleep":   return "sleep" + (Math.floor(frame / 12) % 2)
         case "sit":
         case "happy":   return "sit" + tailFrame(tailStep)
+        case "eat":     return "eat" + (Math.floor(frame / 2) % 2)
+        case "toy":
+            switch (toyPhase) {
+            case "crouch": return "walk0"
+            case "pounce": return toySpan(0.36, 0.48) < 0.5 ? "walk1" : "walk3"
+            case "pin":    return "walk0"
+            default:       return "sit" + tailFrame(tailStep)
+            }
         case "fall":    return "held1"               // legs out
         case "held":    return heldPose
 
@@ -293,8 +327,9 @@ ShellRoot {
         if (!moving || !placed) return
         dt = Math.min(Math.max(dt, 0), 0.05)
         const trip = !isNaN(walkGoal)
-        if (trip && !walkEnding && Math.abs(walkGoal - xf) < 12) { walkEnding = true; walkGoal = NaN }
-        const target = walkEnding ? 0 : (mode === "annoyed" ? trotSpeed : (trip ? tripSpeed : walkSpeed))
+        // start slowing early enough to stop at the goal (braking covers about speed / 7)
+        if (trip && !walkEnding && Math.abs(walkGoal - xf) < Math.max(12, speed / 7)) { walkEnding = true; walkGoal = NaN }
+        const target = walkEnding ? 0 : (summoned ? runSpeed : (mode === "annoyed" ? trotSpeed : (trip ? tripSpeed : walkSpeed)))
         const k = walkEnding ? 7 : 2.5
         speed += (target - speed) * Math.min(1, dt * k)
 
@@ -334,6 +369,17 @@ ShellRoot {
         if (mode === "happy") tailStep++
         if (mode === "sit" && !attended() && Math.random() < 0.006) dir = -dir
         if (mode === "sleep" && frame % 20 === 10) spawnZ()
+        if (mode === "toy") { modeTicks = 100; tailStep++; if (dir !== toyFacing) dir = toyFacing }
+        if (mode === "eat") {
+            if (modeTicks === 20) fishStage = 1
+            if (modeTicks === 10) fishStage = 2
+            if (modeTicks === 1) {                          // done: licks its lips, purrs
+                fishGone.interval = 1500; fishGone.restart()
+                if (feedCount >= feedsPerRound) { overfed(); return }
+                setMode("happy"); spawnHeart(0); spawnHeart(250); hop.restart()
+                return
+            }
+        }
 
         if (moving) {
             if (modeTicks > 0 && --modeTicks === 0) nextMode()
@@ -349,7 +395,7 @@ ShellRoot {
         if (h === hovered) return
         hovered = h
         if (h) lastPointerMs = Date.now()
-        if (h && !dragging) {
+        if (h && !dragging && !fishOut && !stuffed) {
             faceTowards(lastWX)
             if (mode === "walk") stopWalking("sit")
             else if (mode === "stand") setMode("sit")
@@ -358,6 +404,7 @@ ShellRoot {
 
     function pet(wx) {
         if (dragging || mode === "held" || mode === "fall" || mode === "annoyed") return
+        if (stuffed || mode === "eat" || (fishOut && !fishDown)) { spawnHeart(0); return }   // busy with the fish
         const now = Date.now()
         if (now - lastPetMs > 2500) petCount = 0
         petCount++
@@ -406,6 +453,7 @@ ShellRoot {
     }
 
     function startDrag() {
+        if (fishOut && fishDown) { fishGone.interval = 4000; fishGone.restart() }
         dragging = true
         carrying = false
         scripted = false
@@ -462,6 +510,10 @@ ShellRoot {
 
     function drop() {
         dbg("drop at gx=" + gx)
+        // the pointer comes back as a plain arrow, not the open hand, so it doesn't
+        // flick hand -> arrow as the cat falls away from under it
+        justDropped = true
+        justDroppedTimer.restart()
         decidePending = false
         dragging = false
         carrying = false
@@ -477,12 +529,173 @@ ShellRoot {
         fallAnim.restart()
     }
 
+    property bool justDropped: false
+    Timer { id: justDroppedTimer; interval: 1500; onTriggered: root.justDropped = false }
+
     function land() {
         elev = 0
         xf = gx
         setMode("land")
         landSquash.restart()
+        if (!isNaN(pendingSummonX)) {                       // was called while falling
+            const cx = pendingSummonX
+            pendingSummonX = NaN
+            Qt.callLater(function() { root.summonTo(cx) })
+        }
     }
+
+    // ---------------- feeding ----------------
+    // A dried fish drops from the top of the screen in front of the cat's face, the cat
+    // looks up, and once it lands the cat lowers its head and eats it in three bites.
+    readonly property int fishW: 18                    // sprite pixels, as in tools/gen_fish.py
+    readonly property int fishH: 7
+    property real fishGX: NaN                          // global x of the fish's left edge; NaN = no fish
+    property int fishDir: 1                            // 1: its head points left (towards a cat facing right)
+    property real fishElev: 0                          // height above the floor while it falls
+    property int fishStage: 0                          // 0 whole, 1 half eaten, 2 bones
+    property bool fishDown: false                      // on the floor
+    readonly property bool fishOut: !isNaN(fishGX)
+    // Six fish make a round. The sixth one is too many: the cat swells up until it
+    // fills the view, a note says it has been overfed and that you should take a
+    // break, and the count starts again.
+    readonly property int feedsPerRound: 6
+    property int feedCount: 0
+    // why the cat is giant: "" (it isn't), "fed" (overfed, for 10 s) or "rest" (break
+    // reminder, until the cat is clicked)
+    property string bigReason: ""
+    readonly property bool stuffed: bigReason !== ""
+    readonly property real bigScale: stuffed ? bigFactor : 1
+    readonly property real bigFactor: 6
+    Timer { id: stuffedTimer; interval: 10000; onTriggered: root.unstuff() }
+    function overfed() {
+        feedCount = 0
+        bigReason = "fed"
+        setMode("sit")
+        modeTicks = 100
+        squish.restart()
+        stuffedTimer.restart()             // the rest reminder has no timer: it waits for a click
+    }
+    function unstuff() {
+        if (bigReason === "rest") screenSecs = 0        // you took the hint
+        bigReason = ""
+        setMode("sit")
+        spawnHeart(500)
+    }
+
+    function feed() {
+        if (bigReason !== "") return
+        if (fishOut && fishStage === 2 && mode !== "eat") clearFish()   // only bones left: sweep them away
+        if (!placed || dragging || mode === "held" || mode === "fall" || fishOut || stuffed) return
+        feedCount++
+        const s = screenAt(gx + catW / 2)
+        if (!s) return
+        spawnMark("sprites/bang.png", 4, 9)             // "!" (wakes it, if it was asleep)
+        fishDir = dir
+        // just under the chin of the eating pose: sprite x 30 .. 48, as drawn facing right
+        fishGX = clamp(dir > 0 ? localToGX(30) : localToGX(30 + fishW), s.x, s.x + s.width - fishW * px)
+        fishStage = 0
+        fishDown = false
+        fishFall.from = s.height - fishH * px
+        fishFall.restart()
+        setMode("stand")                                // stop and look up
+        modeTicks = 80
+    }
+    function fishLanded() {
+        fishDown = true
+        if (mode !== "stand") { fishGone.restart(); return }  // picked up meanwhile: leave it
+        setMode("eat")
+    }
+    function clearFish() {
+        fishGone.stop()                                 // a timer left from the last fish must not take the next one
+        fishGone.interval = 20000
+        fishFall.stop()
+        fishGX = NaN
+        fishDown = false
+    }
+    NumberAnimation {
+        id: fishFall
+        target: root; property: "fishElev"; to: 0
+        duration: 900; easing.type: Easing.OutBounce
+        onFinished: root.fishLanded()
+    }
+    // a fish nobody ate goes away after a while; the bones too, soon after the meal
+    Timer { id: fishGone; interval: 20000; onTriggered: root.clearFish() }
+
+    // ---------------- break reminder ----------------
+    // Screen time is counted while you use the computer; five minutes away from it
+    // (no input; a lock or the screensaver count too) is a break and starts it again.
+    // After two hours (or what the bar card sets) the cat grows giant and plays with its toy mouse until clicked.
+    property bool restReminder: true                    // "restReminder" in ~/.config/omarchy/cat.json
+    property int restMinutes: 120                       // "restMinutes": 30, 60, 120 (unless set) or 180
+    readonly property int restAfterSecs: restMinutes * 60
+    readonly property string restSpan: restMinutes < 60 ? restMinutes + " 分鐘" : restMinutes / 60 + " 小時"
+    property int screenSecs: 0
+    onRestReminderChanged: if (!restReminder && bigReason === "rest") unstuff()
+    IdleMonitor {
+        id: awayMonitor
+        timeout: 300
+        respectInhibitors: false                        // a video playing is still screen time
+        onIsIdleChanged: if (isIdle) root.screenSecs = 0
+    }
+    Timer {
+        interval: 60000; running: true; repeat: true
+        onTriggered: {
+            if (awayMonitor.isIdle) return
+            root.screenSecs += 60
+            if (root.restReminder && root.screenSecs >= root.restAfterSecs) root.remindRest()
+        }
+    }
+    function remindRest() {
+        if (!placed || bigReason !== "" || dragging || mode === "held" || mode === "fall") return
+        clearFish()
+        bigReason = "rest"
+        toyDir0 = dir
+        setMode("toy")
+        squish.restart()
+    }
+
+    // The giant cat's game with the toy mouse. One round (5.5 s), drawn for a cat facing
+    // right; every other round is mirrored, so the cat goes back and forth:
+    //   run    the mouse scurries off ahead of the cat, which sits and watches
+    //   crouch the cat drops low, rear end wiggling
+    //   pounce it leaps forward onto the mouse
+    //   pin    holds it down under its paws
+    //   fling  bats it up over its own head; it lands behind, and the cat turns round
+    //   look   watches it land, tail swishing
+    // Positions are sprite pixels in the cat's 44-wide box (the mouse is 18 wide).
+    property real toyT: 0                               // 0..2: two rounds, there and back
+    NumberAnimation on toyT {
+        running: root.mode === "toy"
+        from: 0; to: 2; duration: 11000; loops: Animation.Infinite
+    }
+    property int toyDir0: 1                             // the way it faced when the game began
+    readonly property int toyRound: Math.min(1, Math.floor(toyT))
+    readonly property real toyU: toyT - toyRound        // 0..1 within the round
+    readonly property int toyDir: toyRound === 0 ? toyDir0 : -toyDir0
+    readonly property string toyPhase: toyU < 0.20 ? "run" : toyU < 0.36 ? "crouch" : toyU < 0.48 ? "pounce"
+                                     : toyU < 0.62 ? "pin" : toyU < 0.80 ? "fling" : "look"
+    function toyEase(v) { v = Math.max(0, Math.min(1, v)); return v * v * (3 - 2 * v) }
+    function toySpan(a, b) { return toyEase((toyU - a) / (b - a)) }
+    // facing right: the cat goes from -8 to +8, the mouse from 30 to 42, then over to -4
+    readonly property real toyCatR: -8 + 16 * toySpan(0.36, 0.48)
+    readonly property real toyMouseR: toyPhase === "run" ? 30 + 12 * toySpan(0.02, 0.18)
+                                    : toyU < 0.62 ? 42
+                                    : 42 - 46 * toySpan(0.62, 0.80)
+    // mirrored for the rounds facing left
+    readonly property real toyBodyX: toyDir > 0 ? toyCatR : -toyCatR
+    readonly property real toyMouseX: toyDir > 0 ? toyMouseR : 26 - toyMouseR
+    readonly property real toyBodyLift: toyPhase === "pounce" ? Math.sin(toySpan(0.36, 0.48) * Math.PI) * 9 : 0
+    readonly property real toyBodySy: toyPhase === "crouch" ? 1 - 0.12 * toySpan(0.20, 0.25) : 1
+    readonly property real toyBodyRot: toyPhase === "crouch" ? Math.sin(toyU * 260) * 2.5
+                                     : toyPhase === "pounce" ? (-10 + 16 * toySpan(0.36, 0.48)) * toyDir : 0
+    readonly property real toyMouseLift: toyPhase === "fling" ? Math.sin(toySpan(0.62, 0.80) * Math.PI) * 40
+                                       : toyPhase === "look" ? Math.max(0, Math.sin((toyU - 0.80) * 40)) * 2 * (1 - (toyU - 0.80) * 5) : 0
+    readonly property real toyMouseRot: toyPhase === "fling" ? -540 * toySpan(0.62, 0.80) * toyDir : 0
+    readonly property int toyMouseFrame: toyPhase === "run" ? Math.floor(toyU * 70) % 2 : 0
+    // the mouse faces where it runs; after the fling it lies facing the cat's new way
+    readonly property int toyMouseFace: toyU < 0.62 ? toyDir : -toyDir
+    // the cat turns once the mouse has gone over its head
+    readonly property int toyFacing: toyU < 0.72 ? toyDir : -toyDir
 
     // ---------------- particles ----------------
     // gxp: global x; dy: y offset from the top of the cat
@@ -528,6 +741,10 @@ ShellRoot {
     IpcHandler {
         target: "cat"
         function summon(): void { cursorProc.running = true }
+        function feed(): void { root.feed() }
+        function feeds(): int { return root.feedCount }
+        function screenTime(): int { return root.screenSecs }
+        function rest(): void { root.remindRest() }         // show the break reminder now
         function state(): string {
             return JSON.stringify({ mode: root.mode, gx: root.gx, elev: root.elev, dir: root.dir,
                                     goal: root.walkGoal, minX: root.minX, maxX: root.maxX,
@@ -720,16 +937,105 @@ ShellRoot {
             // The input region snaps to a 16 px grid so a walking cat updates it a
             // couple of times a second instead of on every pixel.
             readonly property int maskX: Math.floor(cat.x / 16) * 16
+            // the giant break-reminder cat, on screen: clicking anywhere on it ends the reminder
+            readonly property bool restHere: root.bigReason === "rest" && win.catHere
+            readonly property real bigW: (root.catW + 36 * root.px) * root.bigFactor
+            readonly property real bigH: root.catH * root.bigFactor
+            readonly property real bigX: cat.x + root.catW / 2 + cat.bigShift - bigW / 2
+            readonly property real bigY: cat.y + root.catH - bigH
             mask: Region {
-                x: root.dragging ? 0 : win.maskX
-                y: root.dragging ? 0 : Math.round(cat.y)
-                width: root.dragging ? win.width : (win.catHere ? root.catW + 16 : 0)
-                height: root.dragging ? win.height : (win.catHere ? cat.height : 0)
+                x: root.dragging ? 0 : (win.restHere ? Math.max(0, win.bigX) : win.maskX)
+                y: root.dragging ? 0 : (win.restHere ? Math.max(0, win.bigY) : Math.round(cat.y))
+                width: root.dragging ? win.width : (win.restHere ? win.bigW : (win.catHere ? root.catW + 16 : 0))
+                height: root.dragging ? win.height : (win.restHere ? win.bigH : (win.catHere ? cat.height : 0))
+            }
+            MouseArea {
+                z: 20
+                visible: win.restHere
+                x: win.bigX; y: win.bigY; width: win.bigW; height: win.bigH
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.unstuff()
             }
 
             Item {
                 id: fx
                 anchors.fill: parent
+            }
+
+            // under the giant break-reminder cat: how to end it
+            Rectangle {
+                z: 21
+                visible: opacity > 0
+                opacity: win.restHere ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: 250 } }
+                x: Math.round(Math.min(Math.max(win.bigX + win.bigW / 2 - width / 2, 8), win.width - width - 8))
+                y: win.height - height - 10
+                width: hint.implicitWidth + 32
+                height: hint.implicitHeight + 14
+                radius: height / 2
+                color: "#d9141418"
+                Text {
+                    id: hint
+                    anchors.centerIn: parent
+                    textFormat: Text.PlainText
+                    text: "點一下小貓咪，就能讓牠變回原本大小"
+                    color: "#f4efe6"
+                    font.pixelSize: 18
+                }
+            }
+
+            // the overfed / break note
+            Rectangle {
+                z: 10
+                visible: opacity > 0
+                opacity: root.stuffed && win.catHere ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: 250 } }
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: Math.round(win.height * 0.12)
+                width: note.implicitWidth + 64
+                height: note.implicitHeight + 40
+                radius: 14
+                color: "#e6141418"
+                border.color: "#e8924a"
+                border.width: 3
+                Column {
+                    id: note
+                    anchors.centerIn: parent
+                    spacing: 10
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        textFormat: Text.PlainText
+                        text: root.bigReason === "rest" ? "⏰ 該休息囉！" : "⚠ 過度餵食了！"
+                        color: "#ffb070"
+                        font.pixelSize: 34
+                        font.bold: true
+                    }
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        horizontalAlignment: Text.AlignHCenter
+                        textFormat: Text.PlainText
+                        text: root.bigReason === "rest"
+                              ? "你已經連續使用螢幕超過 " + root.restSpan + "了。\n小貓咪玩老鼠玩到停不下來，你也該停一下：\n起來走走、喝口水，讓眼睛看看遠方吧！"
+                              : "小貓咪一口氣吃了 " + root.feedsPerRound + " 條小魚乾，撐成超大隻了。\n你也盯著螢幕很久了，起來喝口水、伸個懶腰，休息一下吧！"
+                        color: "#f4efe6"
+                        font.pixelSize: 22
+                        lineHeight: 1.25
+                    }
+                }
+            }
+
+            // the dried fish
+            Image {
+                readonly property real dpr: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
+                visible: root.fishOut && root.fishGX + width > win.sx0 && root.fishGX < win.sx0 + win.width
+                source: "sprites/fish" + root.fishStage + ".png"
+                width: root.fishW * root.px
+                height: root.fishH * root.px
+                x: Math.round((root.fishGX - win.sx0) * dpr) / dpr
+                y: Math.round((win.height - root.floorMargin - height - root.fishElev) * dpr) / dpr
+                mirror: root.fishDir < 0
+                smooth: false
+                z: -1
             }
 
             // drag catcher: follows the pointer on this screen once the drag has moved here
@@ -738,7 +1044,8 @@ ShellRoot {
                 enabled: root.dragging
                 hoverEnabled: true
                 acceptedButtons: Qt.LeftButton
-                cursorShape: Qt.ClosedHandCursor
+                // no pointer while carrying: the cat hangs right at it, and a hand would hide its face
+                cursorShape: Qt.BlankCursor
                 onPositionChanged: ev => {
                     if (!root.dragging || root.scripted) return
                     root.dragTo(win.sx0 + ev.x, win.sy0 + ev.y)
@@ -765,6 +1072,40 @@ ShellRoot {
                 x: win.catHere ? Math.round((root.gx - win.sx0) * dpr) / dpr : -root.catW * 2
                 y: Math.round((win.height - root.floorMargin - root.catH - root.elev) * dpr) / dpr
                 visible: win.catHere
+                // swollen, it also slides in from the screen's edge so all of it shows
+                readonly property real bigShift: {
+                    const half = (root.catW / 2 + 18 * root.px) * root.bigFactor, c = x + root.catW / 2
+                    return root.stuffed ? Math.min(Math.max(c, half), win.width - half) - c : 0
+                }
+                // the toy mouse it plays with while giant (sprites/mouse*.png, from the screensaver)
+                Image {
+                    visible: root.mode === "toy"
+                    source: "sprites/mouse" + root.toyMouseFrame + ".png"
+                    smooth: false
+                    width: 18 * root.px
+                    height: 12 * root.px
+                    x: root.toyMouseX * root.px
+                    y: root.catH - height - root.toyMouseLift * root.px
+                        - (root.toyPhase === "run" ? root.toyMouseFrame * root.px : 0)
+                    mirror: root.toyMouseFace < 0
+                    z: root.toyPhase === "fling" ? 1 : -1      // over the cat's head in flight, else under its paws
+                    transform: [
+                        Scale { origin.y: 12 * root.px; yScale: root.toyPhase === "pin" ? 0.65 : 1 },
+                        Rotation { origin.x: 9 * root.px; origin.y: 6 * root.px; angle: root.toyMouseRot }
+                    ]
+                }
+
+                transform: [Scale {
+                    origin.x: root.catW / 2
+                    origin.y: root.catH
+                    xScale: root.bigScale
+                    yScale: root.bigScale
+                    Behavior on xScale { NumberAnimation { duration: root.stuffed ? 1400 : 700; easing.type: root.stuffed ? Easing.OutElastic : Easing.OutCubic } }
+                    Behavior on yScale { NumberAnimation { duration: root.stuffed ? 1400 : 700; easing.type: root.stuffed ? Easing.OutElastic : Easing.OutCubic } }
+                }, Translate {
+                    x: cat.bigShift
+                    Behavior on x { NumberAnimation { duration: 700; easing.type: Easing.OutCubic } }
+                }]
 
                 // The cat's look. Two layers: when it changes pose (sit -> walk, walk ->
                 // sleep, picked up, landing, held poses) the old pose fades out over the
@@ -774,7 +1115,8 @@ ShellRoot {
                     id: body
                     width: parent.width
                     height: parent.height
-                    y: root.hopY
+                    x: root.mode === "toy" ? root.toyBodyX * root.px : 0
+                    y: root.hopY - (root.mode === "toy" ? root.toyBodyLift * root.px : 0)
 
                     readonly property string name: root.spriteName()
                     property string lastName: ""
@@ -819,7 +1161,12 @@ ShellRoot {
                             origin.x: body.width / 2
                             origin.y: body.height
                             xScale: root.sx * root.turnSx
-                            yScale: root.sy
+                            yScale: root.sy * (root.mode === "toy" ? root.toyBodySy : 1)
+                        },
+                        Rotation {                              // crouch wiggle, pounce tilt
+                            origin.x: body.width / 2
+                            origin.y: body.height
+                            angle: root.mode === "toy" ? root.toyBodyRot : 0
                         },
                         Rotation {
                             origin.x: (root.shownDir > 0 ? root.heldGrabX : root.spriteW - root.heldGrabX) * root.px
@@ -833,6 +1180,7 @@ ShellRoot {
 
                 MouseArea {
                     id: mouse
+                    enabled: !root.stuffed
                     property real pressWX: 0
                     property real pressWY: 0
                     property bool leftDown: false
@@ -840,13 +1188,14 @@ ShellRoot {
                     anchors.fill: parent
                     acceptedButtons: Qt.LeftButton
                     hoverEnabled: true
-                    cursorShape: root.dragging ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                    cursorShape: root.dragging ? Qt.BlankCursor : (root.justDropped ? Qt.ArrowCursor : Qt.PointingHandCursor)   // Breeze Snow HD has a pointing hand, no open hand
 
                     // pointer in global layout coords (works past this screen's edge while grabbed)
                     function gX(ev) { return root.gx + ev.x }
                     function gY(ev) { return win.sy0 + cat.y + ev.y }
 
                     onContainsMouseChanged: {
+                        if (!containsMouse) root.justDropped = false
                         if (containsMouse) root.lastWX = root.gx + mouseX   // face where the pointer is now
                         root.hoverChanged(containsMouse)
                     }

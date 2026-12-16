@@ -3,6 +3,7 @@
   "on": "Out and about",
   "off": "Hidden",
   "summon": "Come here",
+  "feed": "Feed a dried fish",
   "trip": "Go to the other screen",
   "sleep": "Take a nap",
   "pet": "Pet",
@@ -14,5 +15,11 @@
   "coat.ginger": "Ginger",
   "coat.tuxedo": "Tuxedo",
   "coat.white": "White",
-  "coat.calico": "Calico"
+  "coat.calico": "Calico",
+  "rest.off": "Off",
+  "rest": "Break reminder (2 h unless set)",
+  "rest.30": "30m",
+  "rest.60": "1h",
+  "rest.120": "2h",
+  "rest.180": "3h"
 }

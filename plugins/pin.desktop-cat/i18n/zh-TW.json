@@ -3,6 +3,7 @@
   "on": "在外面閒晃",
   "off": "躲起來了",
   "summon": "過來這裡",
+  "feed": "餵小魚乾",
   "trip": "去另一個螢幕",
   "sleep": "睡個午覺",
   "pet": "摸摸",
@@ -14,5 +15,11 @@
   "coat.ginger": "橘貓",
   "coat.tuxedo": "賓士",
   "coat.white": "白貓",
-  "coat.calico": "三花"
+  "coat.calico": "三花",
+  "rest.off": "關",
+  "rest": "休息提醒（預設 2 小時）",
+  "rest.30": "30分",
+  "rest.60": "1時",
+  "rest.120": "2時",
+  "rest.180": "3時"
 }
