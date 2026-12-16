@@ -2,7 +2,7 @@
 """Christmas sprites for the cat screensaver: Santa hat, tree, gifts.
 
 Run from the screensaver folder:  python3 -I tools/gen_xmas.py [preview.png]
-Writes sprites/hat.png, sprites/tree.png, sprites/gifts.png. With a path, also
+Writes sprites/hat.png, mousehat.png, tree.png, gifts.png, snowman.png, lamp.png. With a path, also
 writes an enlarged preview of the hat on each pose next to the tree and gifts.
 """
 import os
@@ -39,6 +39,17 @@ C = {
     "O": (214, 160, 40, 255),
     "e": (240, 70, 80, 255),    # red ribbon
     "E": (180, 40, 52, 255),
+    "S": (246, 249, 255, 255),  # snowman
+    "h": (199, 214, 234, 255),  # snowman shade
+    "u": (150, 170, 200, 255),  # snowman outline
+    "k": (27, 27, 34, 255),     # coal / top hat
+    "K": (60, 60, 74, 255),     # top hat highlight
+    "n": (240, 138, 36, 255),   # carrot
+    "t": (110, 70, 40, 255),    # twig arms
+    "m": (42, 47, 58, 255),     # lamp iron
+    "M": (78, 86, 102, 255),    # lamp iron highlight
+    "l": (255, 233, 168, 255),  # lamp glass
+    "Z": (255, 250, 220, 255),  # lamp flame
 }
 
 # Faces right like the cat; the tip flops back over the head with a pom-pom.
@@ -147,6 +158,79 @@ def tree():
     return [[C[c] for c in row] for row in g], lights
 
 
+def snowman():
+    """Faces right, like the cat. Returns pixels (46x66)."""
+    w, h, cx = 46, 66, 22
+    g = [["." for _ in range(w)] for _ in range(h)]
+
+    def put(x, y, c):
+        if 0 <= x < w and 0 <= y < h:
+            g[y][x] = c
+
+    for cy, r in [(52, 13), (33, 9.5), (17, 7.5)]:            # bottom, middle, head
+        for y in range(int(cy - r) - 1, int(cy + r) + 2):
+            for x in range(int(cx - r) - 1, int(cx + r) + 2):
+                dx, dy = x + 0.5 - cx - 0.5, y + 0.5 - cy
+                d = (dx * dx + dy * dy) ** 0.5
+                if d > r:
+                    continue
+                c = "u" if d > r - 1 else ("h" if dx > r * 0.3 and dy > -r * 0.4 or dy > r * 0.7 else "S")
+                put(x, y, c)
+    for x in range(cx - 9, cx + 10):                             # top hat
+        put(x, 9, "k"); put(x, 10, "k")
+    for y in range(0, 9):
+        for x in range(cx - 5, cx + 6):
+            put(x, y, "K" if x == cx - 4 else "k")
+    for x in range(cx - 5, cx + 6):
+        put(x, 7, "e"); put(x, 8, "E")
+    for x, y in [(cx + 2, 15), (cx + 5, 15)]:                    # eyes
+        put(x, y, "k"); put(x, y + 1, "k")
+    for i, ln in enumerate([5, 4, 2]):                           # carrot
+        for x in range(ln):
+            put(cx + 6 + x, 18 + i, "n" if i < 2 else "O")
+    for x in (cx + 1, cx + 3, cx + 5):                           # smile
+        put(x, 21 + (1 if x == cx + 3 else 0), "k")
+    for y in range(24, 28):                                      # scarf
+        for x in range(cx - 8, cx + 9):
+            put(x, y, "3" if (x + y) % 4 < 2 else "e")
+    for y in range(28, 38):
+        for x in range(cx - 7, cx - 3):
+            put(x, y, "3" if (y // 2) % 2 else "e")
+    for x in range(cx - 7, cx - 3, 2):
+        put(x, 38, "e")
+    for y in (31, 35, 40, 45):                                   # buttons
+        put(cx + 2, y, "k"); put(cx + 3, y, "k")
+    for i in range(10):                                          # twig arms
+        put(cx - 9 - i, 32 - i * 3 // 4, "t")
+        put(cx + 9 + i, 32 - i * 3 // 4, "t")
+    put(cx - 15, 25, "t"); put(cx - 16, 24, "t"); put(cx + 15, 25, "t"); put(cx + 16, 24, "t")
+    for x in range(cx - 6, cx + 5):                              # snow on the hat
+        put(x, 0, "s")
+    return [[C[c] for c in row] for row in g]
+
+
+LAMP = [
+    "......mm......",
+    ".....mMMm.....",
+    "...ssssssss...",
+    "..mmmmmmmmmm..",
+    "...mlllllmm...",
+    "...mlZZZlmm...",
+    "...mlZZZlmm...",
+    "...mllZllmm...",
+    "...mlllllmm...",
+    "..mmmmmmmmmm..",
+    "....mmmmmm....",
+    ".....mMmm.....",
+] + [".....mMmm....."] * 62 + [
+    "....mmMmmm....",
+    "....mMMmmm....",
+    "...mmMMmmmm...",
+    "..mmmMMmmmmm..",
+    "..mmmmmmmmmm..",
+]
+
+
 def from_ascii(rows):
     w = max(len(r) for r in rows)
     return [[C[(r + "." * w)[x]] for x in range(w)] for r in rows]
@@ -165,11 +249,20 @@ def main():
     print("tree lights:", ",".join("[%d,%d]" % p for p in lights))
     pngio.write_png(os.path.join(SPR, "hat.png"), hat)
     pngio.write_png(os.path.join(SPR, "gifts.png"), gifts)
+    sm, lamp = snowman(), from_ascii(LAMP)
+    pngio.write_png(os.path.join(SPR, "snowman.png"), sm)
+    pngio.write_png(os.path.join(SPR, "lamp.png"), lamp)
     mhat = from_ascii(MOUSE_HAT)
     pngio.write_png(os.path.join(SPR, "mousehat.png"), mhat)
     pngio.write_png(os.path.join(SPR, "tree.png"), tr)
     if len(sys.argv) < 2:
         return
+    if len(sys.argv) > 2:                                        # second preview: snowman and lamp
+        W2, H2, s2 = 90, 84, 5
+        cv = [[(16, 26, 52, 255)] * W2 for _ in range(H2)]
+        blit(cv, lamp, 4, 0)
+        blit(cv, sm, 30, H2 - 66)
+        pngio.write_png(sys.argv[2], [[p for p in row for _ in range(s2)] for row in cv for _ in range(s2)])
     anchors = {"sit0": (27, 4), "sit2": (27, 4), "walk0": (27, 12), "walk2": (26, 12), "sleep0": (25, 29)}
     W, H, s = 5 * 50 + 80 + 34, 112, 4
     canvas = [[(16, 26, 52, 255)] * W for _ in range(H)]

@@ -13,8 +13,9 @@ import Quickshell.Io
 // the lock screen.
 //
 // Christmas (Dec 1 to Jan 6, or forced with the theme command below): a starry
-// navy sky, falling snow, a snowy floor, a tree with twinkling lights, a string
-// of lights along the top, and the cat wears a Santa hat. Sprites: tools/gen_xmas.py
+// navy sky, falling snow, a snowy floor, a string of lights along the top, a tree
+// with twinkling lights on the rightmost screen and a street lamp and snowman on
+// the others; the cat and the mouse wear Santa hats. Sprites: tools/gen_xmas.py
 //
 // Theme:       qs -p ~/.local/share/cat-screensaver/shell.qml ipc call catsaver theme christmas|plain|auto
 //
@@ -200,6 +201,13 @@ ShellRoot {
             Item {
                 id: xmasBack
                 anchors.fill: parent
+                // One scene across the screens: the tree and presents on the rightmost
+                // screen, a street lamp and a snowman on the others.
+                readonly property bool treeSide: {
+                    let right = -Infinity
+                    for (const s of Quickshell.screens) right = Math.max(right, s.x)
+                    return win.modelData.x >= right
+                }
                 visible: root.xmas
                 opacity: shade.opacity / 0.98
 
@@ -318,8 +326,53 @@ ShellRoot {
                     }
                 }
 
+                // street lamp (14x79 sprite) with a warm pool of light on the snow
+                Item {
+                    visible: !xmasBack.treeSide
+                    x: Math.round(xmasBack.width * 0.06)
+                    y: Math.round(win.floorY - 79 * root.px + 2 * root.px)
+                    width: 14 * root.px
+                    height: 79 * root.px
+                    Rectangle {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        y: parent.height - 3 * root.px
+                        width: 70 * root.px; height: 6 * root.px
+                        radius: height / 2
+                        color: "#ffcf6b"
+                        opacity: 0.16
+                    }
+                    Repeater {
+                        model: [[34, 0.05], [22, 0.08], [12, 0.14]]
+                        Rectangle {
+                            required property var modelData
+                            width: modelData[0] * root.px; height: width
+                            radius: width / 2
+                            x: 7 * root.px - width / 2
+                            y: 6.5 * root.px - width / 2
+                            color: "#ffcf6b"
+                            opacity: modelData[1]
+                        }
+                    }
+                    Image {
+                        anchors.fill: parent
+                        source: Qt.resolvedUrl("sprites/lamp.png")
+                        smooth: false
+                    }
+                }
+
+                Image {                                         // snowman (46x66 sprite)
+                    visible: !xmasBack.treeSide
+                    source: Qt.resolvedUrl("sprites/snowman.png")
+                    smooth: false
+                    width: 46 * root.px
+                    height: 66 * root.px
+                    x: Math.round(xmasBack.width * 0.14)
+                    y: Math.round(win.floorY - height + 2 * root.px)
+                }
+
                 Image {                                         // tree (71x104 sprite)
                     id: tree
+                    visible: xmasBack.treeSide
                     source: Qt.resolvedUrl("sprites/tree.png")
                     smooth: false
                     width: 71 * root.px
@@ -352,6 +405,7 @@ ShellRoot {
                 }
 
                 Image {                                         // presents
+                    visible: xmasBack.treeSide
                     source: Qt.resolvedUrl("sprites/gifts.png")
                     smooth: false
                     width: 28 * root.px
