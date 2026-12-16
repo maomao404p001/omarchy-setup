@@ -1,0 +1,9 @@
+{
+  "title": "Bar 大小",
+  "size": "%1",
+  "small": "小",
+  "large": "大",
+  "reset": "恢復預設（12）",
+  "error": "無法調整 Bar 大小。",
+  "working": "正在套用…"
+}

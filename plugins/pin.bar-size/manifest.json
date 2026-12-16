@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "pin.bar-size",
+  "name": "Bar Size",
+  "version": "1.0.0",
+  "author": "pin",
+  "description": "Adjusts the size of the bar and the shell's text",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "Bar Size",
+    "description": "Adjusts the size of the bar and the shell's text",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

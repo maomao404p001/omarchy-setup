@@ -1,0 +1,9 @@
+{
+  "title": "Bar size",
+  "size": "%1",
+  "small": "Small",
+  "large": "Large",
+  "reset": "Reset to default (12)",
+  "error": "Couldn't change the bar size.",
+  "working": "Applying…"
+}
