@@ -4,8 +4,8 @@ import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
 
-// One window's label: a pill sitting on the middle of the window's bottom
-// edge, half over the gap below. To be looked at: it takes no clicks, so
+// One window's label: a pill pinned inside the window, at the middle of its
+// top edge. To be looked at: it takes no clicks, so
 // nothing under it is out of reach. But for the badge of an answer not yet
 // read, which is the button that marks it read.
 PanelWindow {
@@ -52,10 +52,8 @@ PanelWindow {
   // As large as the terminal's letters (Main.qml), the badge a little under.
   readonly property int letters: service ? service.labelSize : Style.font.bodySmall
   readonly property int pillHeight: letters + Style.space(8)
-  // Kept clear at each end of the window's edge, and how much of the pill
-  // hangs below the window's bottom.
+  // Kept clear at each end of the window's edge.
   readonly property int insetRight: Style.space(14)
-  readonly property int lift: Math.round(pillHeight / 2)
   readonly property int maxWidth: info ? Math.max(Style.space(60), Math.min(Style.space(340), info.width - insetRight * 2)) : Style.space(60)
   // A Claude Code session's state, in a badge at the label's right end: at
   // work, or finished with an answer not yet read. The second is a button:
@@ -68,10 +66,10 @@ PanelWindow {
   readonly property int pillLeft: !info || !home ? 0
     : Math.max(home.x, Math.min(home.x + home.width - pillWidth, info.x + Math.round((info.width - pillWidth) / 2)))
   readonly property int pillTop: !info || !home ? 0
-    : Math.max(home.y, Math.min(home.y + home.height - pillHeight, info.y + info.height - pillHeight + lift))
+    : Math.max(home.y, Math.min(home.y + home.height - pillHeight, info.y))
 
   screen: home
-  visible: !!service && service.titlesShown && !!info && !!home && info.title !== "" && !info.covered
+  visible: !!service && service.titlesShown && !!info && !!home && info.title !== "" && !info.covered && !service.isMoving(address)
   color: "transparent"
   implicitWidth: leftRoom + pillWidth + rightRoom
   implicitHeight: pillHeight

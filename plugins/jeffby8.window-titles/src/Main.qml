@@ -834,7 +834,7 @@ Item {
     var next = Object.keys(root.windows).sort()
     if (next.join(" ") !== root.addresses.join(" ")) root.addresses = next
   }
-  onWindowsChanged: root.syncAddresses()
+  onWindowsChanged: { root.syncAddresses(); root.watchPlaces() }
 
   // Where a window lies is only learned by asking, so ask when one may have
   // come, gone, or moved, and again once the layout has settled.
@@ -855,6 +855,39 @@ Item {
       askSoon.restart()
       askSettled.restart()
     }
+  }
+
+  // A window on the move has its label put away until it stops: the label
+  // cannot keep up with it, and would only jitter behind. A window dragged
+  // with the mouse says nothing while it moves, so look now and then too.
+  property var placesSeen: ({})
+  property var moving: ({})
+  function watchPlaces() {
+    var next = {}
+    var stirred = {}
+    var any = false
+    for (var address in root.windows) {
+      var w = root.windows[address]
+      next[address] = w.x + "," + w.y + "," + w.width + "," + w.height
+      if (root.placesSeen[address] !== undefined && root.placesSeen[address] !== next[address]) {
+        stirred[address] = true
+        any = true
+      }
+    }
+    root.placesSeen = next
+    if (!any) return
+    var still = Object.assign({}, root.moving)
+    for (var a in stirred) still[a] = true
+    root.moving = still
+    stillFor.restart()
+  }
+  function isMoving(address) { return !!root.moving[address] }
+  Timer { id: stillFor; interval: 500; onTriggered: root.moving = ({}) }
+  Timer {
+    interval: 200
+    running: root.titlesShown
+    repeat: true
+    onTriggered: Hyprland.refreshToplevels()
   }
 
   Timer { id: askSoon; interval: 60; onTriggered: Hyprland.refreshToplevels() }

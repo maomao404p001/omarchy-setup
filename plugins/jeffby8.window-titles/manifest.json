@@ -4,7 +4,7 @@
   "name": "Window Titles",
   "version": "1.23.0",
   "author": "jeffby8",
-  "description": "A small label on the middle of the bottom edge of every window with its title",
+  "description": "A small label on the middle of the top edge of every window with its title",
   "kinds": [
     "service",
     "bar-widget"
