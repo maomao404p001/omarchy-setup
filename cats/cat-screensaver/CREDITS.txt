@@ -1,0 +1,6 @@
+Cat pixel art: "Cat Sitting & Walking Template" by MrMask (@MrMaskYT)
+https://mrmask-whytea.itch.io/cat-sitting-walking-template
+License (from the page): free for personal and commercial use; credit @MrMaskYT.
+Changes: resampled to the native pixel grid, walking calico recoloured, all frames recoloured to a warm ginger palette,
+sleeping pose drawn from the walk frame; held poses traced from source/held_poses_ref.png (user-supplied),
+sitting frames mirrored, frames padded to a common canvas.

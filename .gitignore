@@ -2,3 +2,12 @@
 plugins/jeffby8.scroll-arrows/scroll-helper
 plugins/jeffby8.scroll-arrows/helper/vp-protocol.c
 plugins/jeffby8.scroll-arrows/helper/vp-protocol.h
+
+# Cats: the raw art sheet and the user's own reference picture stay local (see
+# cats/*/CREDITS.txt for where the sheet comes from), as do old drafts and backups.
+cats/desktop-cat/source/mrmask_cat_template.png
+cats/desktop-cat/source/held_poses_ref.png
+cats/desktop-cat/old/
+cats/desktop-cat/sprites.orig-*/
+cats/cat-screensaver/shell.qml.bak*
+__pycache__/

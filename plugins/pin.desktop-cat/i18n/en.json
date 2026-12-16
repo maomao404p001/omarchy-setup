@@ -1,0 +1,13 @@
+{
+  "title": "Desktop cat",
+  "on": "Out and about",
+  "off": "Hidden",
+  "summon": "Come here",
+  "trip": "Go to the other screen",
+  "sleep": "Take a nap",
+  "pet": "Pet",
+  "show": "Show the cat",
+  "hide": "Hide the cat",
+  "error": "Couldn't reach the cat.",
+  "saver": "Play the cat screensaver"
+}

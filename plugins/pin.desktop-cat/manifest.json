@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "pin.desktop-cat",
+  "name": "Desktop Cat",
+  "version": "1.0.0",
+  "author": "pin",
+  "description": "Controls the pixel desktop cat",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "Desktop Cat",
+    "description": "Controls the pixel desktop cat",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

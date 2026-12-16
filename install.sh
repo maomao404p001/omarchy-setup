@@ -51,6 +51,20 @@ ln -sfn "$repo/bin/screen-profile" "$HOME/.local/bin/screen-profile"
 ln -sfn "$repo/bin/far" "$HOME/.local/bin/far"
 hyprctl reload >/dev/null 2>&1 || true
 
+# The cats: the desktop cat and the cat screensaver live in ~/.local/share
+# (hypr/cats.lua starts them); the screensaver stands in for Omarchy's own.
+mkdir -p "$HOME/.local/share"
+for cat in "$repo"/cats/*/; do
+  name="$(basename "$cat")"
+  target="$HOME/.local/share/$name"
+  if [[ -e $target && ! -L $target ]]; then
+    echo "$name: keeping the existing folder as $target.backup-$(date +%Y%m%d-%H%M%S)"
+    mv "$target" "$target.backup-$(date +%Y%m%d-%H%M%S)"
+  fi
+  ln -sfn "${cat%/}" "$target"
+done
+omarchy-toggle screensaver-off on
+
 # Chrome additions: the dictionary lookup and the extension it shows through.
 ln -sfn "$repo/chrome" "$config/chrome"
 mkdir -p "$HOME/.local/share/applications"
