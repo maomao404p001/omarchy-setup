@@ -139,9 +139,18 @@ def fix_held(name):
     out = [[px[y // 4][x // 4] for x in range(w)] for y in range(h)]
     write_png(os.path.join(OUT, name + ".png"), out)
 
+def snap(px):
+    """Stray colours in the source art (sit3 has two) become the nearest coat colour."""
+    pal = (O, M, D, K, W)
+    for row in px:
+        for x, p in enumerate(row):
+            if p[3] and p not in pal and sum(p[:3]) >= 120:
+                row[x] = min(pal, key=lambda c: sum((a - b) ** 2 for a, b in zip(c[:3], p[:3])))
+
 def fix(name):
     w, h, px = read_png(os.path.join(SRC, name + ".png"))
     px = [[tuple(p) for p in row] for row in px]
+    snap(px)
     if name.startswith("sit"):
         sit_socks(px)
     px = outline_dark(px)

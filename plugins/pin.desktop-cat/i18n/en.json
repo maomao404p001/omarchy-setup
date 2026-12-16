@@ -9,5 +9,10 @@
   "show": "Show the cat",
   "hide": "Hide the cat",
   "error": "Couldn't reach the cat.",
-  "saver": "Play the cat screensaver"
+  "saver": "Play the cat screensaver",
+  "coat": "Coat",
+  "coat.ginger": "Ginger",
+  "coat.tuxedo": "Tuxedo",
+  "coat.white": "White",
+  "coat.calico": "Calico"
 }

@@ -73,6 +73,21 @@ ShellRoot {
     readonly property int carryRestMs: 1200
     property bool scripted: false     // drag driven over IPC (tests): no pointer polling
     property real lastDragMs: 0
+    // Coat: ginger, tuxedo, white or calico, from ~/.config/omarchy/cat.json ({"coat": "calico"}),
+    // read live. Other coats' frames are in sprites-<coat>/, made by tools/coats.py.
+    property string coat: "ginger"
+    readonly property string coatDir: coat === "ginger" ? "sprites/" : "sprites-" + coat + "/"
+    FileView {
+        path: Quickshell.env("HOME") + "/.config/omarchy/cat.json"
+        watchChanges: true
+        onFileChanged: reload()
+        onLoaded: {
+            let c = "ginger"
+            try { c = String(JSON.parse(text()).coat || "ginger") } catch (e) {}
+            root.coat = ["ginger", "tuxedo", "white", "calico"].indexOf(c) >= 0 ? c : "ginger"
+        }
+        onLoadFailed: root.coat = "ginger"
+    }
     property bool debugDrag: false   // true: log every drag step (for debugging the drag)
     function dbg(m) { if (debugDrag) console.log("[cat] " + m) }
     property real lastWX: 0
@@ -766,7 +781,7 @@ ShellRoot {
                     function group(n) { return n.indexOf("held") === 0 ? n : n.replace(/[0-9]+$/, "") }
                     onNameChanged: {
                         if (lastName !== "" && group(lastName) !== group(name)) {
-                            back.source = "sprites/" + lastName + ".png"
+                            back.source = root.coatDir + lastName + ".png"
                             fade.restart()
                         }
                         lastName = name
@@ -784,7 +799,7 @@ ShellRoot {
                     Image {
                         id: sprite
                         anchors.fill: parent
-                        source: "sprites/" + body.name + ".png"
+                        source: root.coatDir + body.name + ".png"
                         // held poses are stored 4x and drawn smoothed so they stay clean
                         // while swinging; everything else is plain nearest-neighbour
                         smooth: body.name.indexOf("held") === 0

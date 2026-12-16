@@ -18,16 +18,20 @@ BarWidget {
   property bool catOn: true
   property bool failed: false
   property string action: "status"
+  property string actionArg: ""
+  property string coat: "ginger"
+  readonly property var coats: ["ginger", "tuxedo", "white", "calico"]
 
   function close() {
     popupOpen = false
   }
 
-  function run(nextAction) {
+  function run(nextAction, arg) {
     if (request.running)
       return
     failed = false
     action = nextAction
+    actionArg = arg || ""
     request.running = true
   }
 
@@ -38,14 +42,16 @@ BarWidget {
   Process {
     id: request
     command: [decodeURIComponent(Qt.resolvedUrl("cat.sh").toString().replace(/^file:\/\//, "")), root.action]
+             .concat(root.actionArg ? [root.actionArg] : [])
     stdout: StdioCollector { id: result; waitForEnd: true }
     onExited: function(exitCode) {
-      const out = result.text.trim()
-      if (exitCode !== 0 || (out !== "on" && out !== "off")) {
+      const m = /^(on|off) (ginger|tuxedo|white|calico)$/.exec(result.text.trim())
+      if (exitCode !== 0 || !m) {
         root.failed = true
         return
       }
-      root.catOn = out === "on"
+      root.catOn = m[1] === "on"
+      root.coat = m[2]
     }
   }
 
@@ -95,6 +101,31 @@ BarWidget {
           id: status
           text: strings.t(root.catOn ? "on" : "off")
           opacity: 0.7
+        }
+      }
+
+      // coat: four small buttons in a row, the one in use selected
+      Label {
+        text: strings.t("coat")
+        opacity: 0.7
+      }
+      Row {
+        id: coatRow
+        width: parent.width
+        spacing: Style.space(4)
+        Repeater {
+          model: root.coats
+          Button {
+            required property string modelData
+            width: (coatRow.width - coatRow.spacing * 3) / 4
+            focusable: true
+            bordered: true
+            selected: root.coat === modelData
+            text: strings.t("coat." + modelData)
+            foreground: Commons.Color.popups.text
+            enabled: !request.running
+            onClicked: root.run("coat", modelData)
+          }
         }
       }
 

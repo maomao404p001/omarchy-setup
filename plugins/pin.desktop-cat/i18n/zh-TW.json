@@ -9,5 +9,10 @@
   "show": "叫貓出來",
   "hide": "讓貓躲起來",
   "error": "叫不到貓。",
-  "saver": "播放貓咪螢幕保護程式"
+  "saver": "播放貓咪螢幕保護程式",
+  "coat": "花色",
+  "coat.ginger": "橘貓",
+  "coat.tuxedo": "賓士",
+  "coat.white": "白貓",
+  "coat.calico": "三花"
 }

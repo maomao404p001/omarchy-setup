@@ -57,6 +57,21 @@ ShellRoot {
     }
     function inGrace() { return Date.now() - startedMs < graceMs }
 
+    // Coat, shared with the desktop cat: ~/.config/omarchy/cat.json ({"coat": "calico"}).
+    property string coat: "ginger"
+    readonly property string coatDir: coat === "ginger" ? "sprites/" : "sprites-" + coat + "/"
+    FileView {
+        path: Quickshell.env("HOME") + "/.config/omarchy/cat.json"
+        watchChanges: true
+        onFileChanged: reload()
+        onLoaded: {
+            let c = "ginger"
+            try { c = String(JSON.parse(text()).coat || "ginger") } catch (e) {}
+            root.coat = ["ginger", "tuxedo", "white", "calico"].indexOf(c) >= 0 ? c : "ginger"
+        }
+        onLoadFailed: root.coat = "ginger"
+    }
+
     // ---- settings: follow Omarchy's idle.screensaver ----
     FileView {
         id: cfg
@@ -679,7 +694,7 @@ ShellRoot {
                         id: catImg
                         width: parent.width
                         height: parent.height
-                        source: Qt.resolvedUrl("sprites/" + play.catSprite + ".png")
+                        source: Qt.resolvedUrl(root.coatDir + play.catSprite + ".png")
                         smooth: false
                         mipmap: false
                         // crouch: low to the ground, back end wiggling; land: a little squash

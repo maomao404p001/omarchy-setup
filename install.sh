@@ -64,6 +64,8 @@ for cat in "$repo"/cats/*/; do
   ln -sfn "${cat%/}" "$target"
 done
 omarchy-toggle screensaver-off on
+# Which coat the cats wear (ginger, tuxedo, white or calico); the bar's cat card changes it.
+[[ -e $config/cat.json ]] || printf '{\n  "coat": "ginger"\n}\n' > "$config/cat.json"
 
 # Chrome additions: the dictionary lookup and the extension it shows through.
 ln -sfn "$repo/chrome" "$config/chrome"
