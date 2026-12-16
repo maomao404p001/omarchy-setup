@@ -18,7 +18,7 @@ him to load it in Chrome (step 6) and that the rest does not apply. Do not try t
 ## 1. Get the repo and run the installer
 
 ```bash
-[ -d ~/Projects/omarchy-setup ] || git clone https://github.com/Jeffrey0117/omarchy-setup.git ~/Projects/omarchy-setup
+[ -d ~/Projects/omarchy-setup ] || git clone https://github.com/maomao404p001/omarchy-setup.git ~/Projects/omarchy-setup
 cd ~/Projects/omarchy-setup && git pull --ff-only && ./install.sh
 ```
 

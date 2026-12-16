@@ -5,7 +5,7 @@ My Omarchy desktop customizations, kept in one place so every machine gets them.
 ## New machine
 
 ```bash
-git clone https://github.com/Jeffrey0117/omarchy-setup.git ~/Projects/omarchy-setup
+git clone https://github.com/maomao404p001/omarchy-setup.git ~/Projects/omarchy-setup
 ~/Projects/omarchy-setup/install.sh
 ```
 
