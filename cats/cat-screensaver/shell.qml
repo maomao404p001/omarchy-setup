@@ -17,7 +17,22 @@ import Quickshell.Io
 // with twinkling lights on the rightmost screen and a street lamp and snowman on
 // the others; the cat and the mouse wear Santa hats. Sprites: tools/gen_xmas.py
 //
-// Theme:       qs -p ~/.local/share/cat-screensaver/shell.qml ipc call catsaver theme christmas|plain|auto
+// Other holidays, by date in auto (scenery in Holiday.qml, sprites from tools/gen_holidays.py):
+//   newyear     Lunar New Year, a week either side of New Year's Eve: lanterns, firecrackers,
+//               an upside-down 福 between couplets, falling red envelopes and coins; the cat
+//               wears a red cap and plays with a red envelope
+//   lantern     Lantern Festival (1st month, 15th day, -2..+1): lanterns, sky lanterns rising,
+//               a moon, a bowl of tangyuan
+//   dragonboat  Dragon Boat Festival (5th month, 5th day, -3..+1): a river with a dragon boat
+//               racing along it, zongzi; the cat plays with a zongzi
+//   midautumn   Mid-Autumn Festival (8th month, 15th day, -5..+1): a huge full moon with the
+//               Jade Rabbit, mooncakes, pomelos; the cat wears a pomelo-peel hat
+//   halloween   Oct 20 - 31: an orange moon, bats, cobwebs, jack-o'-lanterns; a witch's hat
+//   valentine   Feb 12 - 14 (ahead of New Year if they meet): falling hearts, roses, a big
+//               beating heart; a heart headband
+// The lunar dates are listed for 2026 - 2035 (lunarDates below).
+// Theme:       "saverTheme" in ~/.config/omarchy/cat.json (the bar's cat card sets it), or for now
+//              qs -p ~/.local/share/cat-screensaver/shell.qml ipc call catsaver theme <name|plain|auto>
 //
 // Start now:   qs -p ~/.local/share/cat-screensaver/shell.qml ipc call catsaver start
 // Stop:        qs -p ~/.local/share/cat-screensaver/shell.qml ipc call catsaver stop
@@ -35,14 +50,45 @@ ShellRoot {
     property bool active: false
     property real startedMs: 0
     property string forceMode: ""
-    property string themeMode: "auto"           // auto: Christmas from Dec 1 to Jan 6
-    property bool xmas: false
+    property string themeMode: "auto"           // auto: by date; plain; or a holiday's name
+    property string theme: ""                   // the one in use: "" (plain) or a holiday
+    readonly property bool xmas: theme === "christmas"
+    readonly property var holidays: ["christmas", "newyear", "lantern", "dragonboat", "midautumn", "halloween", "valentine"]
 
-    function updateTheme() {
-        const d = new Date()
-        const season = d.getMonth() === 11 || (d.getMonth() === 0 && d.getDate() <= 6)
-        xmas = themeMode === "christmas" || (themeMode === "auto" && season)
+    // Lunar New Year's Eve, Dragon Boat and Mid-Autumn Festival (Gregorian), 2026 - 2035
+    readonly property var lunarDates: ({
+        2026: ["2026-02-16", "2026-06-19", "2026-09-25"], 2027: ["2027-02-05", "2027-06-09", "2027-09-15"],
+        2028: ["2028-01-25", "2028-05-28", "2028-10-03"], 2029: ["2029-02-12", "2029-06-16", "2029-09-22"],
+        2030: ["2030-02-02", "2030-06-05", "2030-09-12"], 2031: ["2031-01-22", "2031-06-24", "2031-10-01"],
+        2032: ["2032-02-10", "2032-06-12", "2032-09-19"], 2033: ["2033-01-30", "2033-06-01", "2033-09-08"],
+        2034: ["2034-02-18", "2034-06-20", "2034-09-27"], 2035: ["2035-02-07", "2035-06-10", "2035-09-16"]
+    })
+    function dayDiff(d, iso) {                 // whole days from the date iso to d
+        const p = iso.split("-"), t = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]))
+        const a = new Date(d.getFullYear(), d.getMonth(), d.getDate())
+        return Math.round((a - t) / 86400000)
     }
+    function holidayOn(d) {
+        const m = d.getMonth() + 1, day = d.getDate()
+        if (m === 2 && day >= 12 && day <= 14) return "valentine"
+        const l = lunarDates[d.getFullYear()]
+        if (l) {
+            const eve = dayDiff(d, l[0])
+            if (eve >= -7 && eve <= 7) return "newyear"
+            if (eve >= 13 && eve <= 16) return "lantern"     // the 15th is 15 days after the eve
+            const boat = dayDiff(d, l[1]); if (boat >= -3 && boat <= 1) return "dragonboat"
+            const moon = dayDiff(d, l[2]); if (moon >= -5 && moon <= 1) return "midautumn"
+        }
+        if (m === 10 && day >= 20) return "halloween"
+        if (m === 12 || (m === 1 && day <= 6)) return "christmas"
+        return ""
+    }
+    function updateTheme() {
+        if (themeMode === "plain") theme = ""
+        else if (holidays.indexOf(themeMode) >= 0) theme = themeMode
+        else theme = holidayOn(new Date())
+    }
+    onThemeModeChanged: updateTheme()
 
     function start() {
         if (active) return
@@ -65,11 +111,12 @@ ShellRoot {
         watchChanges: true
         onFileChanged: reload()
         onLoaded: {
-            let c = "ginger"
-            try { c = String(JSON.parse(text()).coat || "ginger") } catch (e) {}
+            let c = "ginger", t = "auto"
+            try { const j = JSON.parse(text()); c = String(j.coat || "ginger"); t = String(j.saverTheme || "auto") } catch (e) {}
             root.coat = ["ginger", "tuxedo", "white", "calico"].indexOf(c) >= 0 ? c : "ginger"
+            root.themeMode = t === "plain" || root.holidays.indexOf(t) >= 0 ? t : "auto"
         }
-        onLoadFailed: root.coat = "ginger"
+        onLoadFailed: { root.coat = "ginger"; root.themeMode = "auto" }
     }
 
     // ---- settings: follow Omarchy's idle.screensaver ----
@@ -139,8 +186,9 @@ ShellRoot {
         function idleNow(): void { lockCheck.check(true) }
         // debug: "play" (chase now) or "sleep"
         function mode(m: string): void { root.forceMode = ""; root.forceMode = m }
-        // "christmas", "plain" or "auto"
+        // a holiday's name, "plain" or "auto" (until cat.json changes)
         function theme(m: string): void { root.themeMode = m; root.updateTheme() }
+        function currentTheme(): string { return root.theme }
         function state(): string {
             return JSON.stringify({ active: root.active, idleSeconds: root.idleSeconds, idle: idle.isIdle })
         }
@@ -168,7 +216,7 @@ ShellRoot {
             Timer {
                 interval: 160
                 repeat: true
-                running: root.xmas
+                running: root.theme !== ""
                 onTriggered: win.tick++
             }
 
@@ -430,6 +478,18 @@ ShellRoot {
                 }
             }
 
+            // ---- other holidays ----
+            Holiday {
+                anchors.fill: parent
+                visible: root.theme !== "" && !root.xmas
+                theme: root.xmas ? "" : root.theme
+                px: root.px
+                floorY: win.floorY
+                tick: win.tick
+                mainSide: xmasBack.treeSide
+                opacity: shade.opacity / 0.98
+            }
+
             // ---- the cat and its toy mouse ----
             // Positions are in screen px; "lift" is height above the floor line.
             // Sprites face right; dir -1 mirrors them.
@@ -660,7 +720,10 @@ ShellRoot {
                 // the mouse (drawn behind the cat, so a pinning paw covers it)
                 Image {
                     id: toy
-                    source: Qt.resolvedUrl("sprites/mouse" + (play.mouseMode === "run" ? Math.floor(play.mouseDist / 10) % 2 : 0) + ".png")
+                    // New Year: a red envelope; Dragon Boat: a zongzi; else the wind-up mouse
+                    readonly property string stand: ({ newyear: "holiday/envelope", dragonboat: "holiday/zongzi" })[root.theme] || ""
+                    source: Qt.resolvedUrl(stand !== "" ? "sprites/" + stand + ".png"
+                                           : "sprites/mouse" + (play.mouseMode === "run" ? Math.floor(play.mouseDist / 10) % 2 : 0) + ".png")
                     smooth: false
                     width: play.mouseW
                     height: play.mouseH
@@ -708,10 +771,13 @@ ShellRoot {
                             yScale: catImg.crouching ? 0.84 : (catImg.landing ? 0.92 : 1)
                         }
 
-                        // Santa hat (22x13 sprite); brim sits on the top of the head
+                        // Holiday hat (22x13 sprite: Santa, New Year cap, pomelo peel, witch, heart
+                        // headband); the brim sits on the top of the head
                         Image {
-                            visible: root.xmas
-                            source: Qt.resolvedUrl("sprites/hat.png")
+                            readonly property string hat: ({ christmas: "hat", newyear: "holiday/cap", midautumn: "holiday/pomelo",
+                                                             halloween: "holiday/witch", valentine: "holiday/heartband" })[root.theme] || ""
+                            visible: hat !== ""
+                            source: hat !== "" ? Qt.resolvedUrl("sprites/" + hat + ".png") : ""
                             smooth: false
                             readonly property var head: {               // [left, top] of the head, sprite px
                                 const s = play.catSprite

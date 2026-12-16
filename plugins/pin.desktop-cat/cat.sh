@@ -2,6 +2,8 @@
 # Bar control for the desktop cat (~/.local/share/desktop-cat).
 #   cat.sh status | show | hide | summon | trip | sleep | pet | feed | saver | coat <ginger|tuxedo|white|calico>
 # saver starts the cat screensaver (~/.local/share/cat-screensaver) now.
+#   cat.sh theme <auto|plain|christmas|newyear|lantern|dragonboat|midautumn|halloween|valentine>
+#                                     the screensaver's theme; auto follows the holidays by date
 #   cat.sh rest <off|30|60|120|180>   the screen-time break reminder (the giant cat), in minutes;
 #                                     2 hours unless set
 # Prints "on" or "off", the coat and the reminder ("on calico rest-120", "on calico rest-off")
@@ -16,10 +18,12 @@ rest() {   # off, or the minutes (120 unless set)
   grep -qE '"restReminder"[[:space:]]*:[[:space:]]*false' "$COATFILE" 2>/dev/null && { echo off; return; }
   sed -n 's/.*"restMinutes"[[:space:]]*:[[:space:]]*\([0-9]*\).*/\1/p' "$COATFILE" 2>/dev/null | head -1 | grep -E '^(30|60|120|180)$' || echo 120
 }
-save() {   # save <coat> <off|minutes>
+THEMES="auto|plain|christmas|newyear|lantern|dragonboat|midautumn|halloween|valentine"
+theme() { sed -n 's/.*"saverTheme"[[:space:]]*:[[:space:]]*"\([a-z]*\)".*/\1/p' "$COATFILE" 2>/dev/null | head -1 | grep -E "^($THEMES)\$" || echo auto; }
+save() {   # save <coat> <off|minutes> [<theme>]
   mkdir -p "$(dirname "$COATFILE")"
   local r=true m=$2; [[ $2 == off ]] && { r=false; m=$(rest_minutes); }
-  printf '{\n  "coat": "%s",\n  "restReminder": %s,\n  "restMinutes": %s\n}\n' "$1" "$r" "$m" > "$COATFILE.tmp" && mv "$COATFILE.tmp" "$COATFILE"
+  printf '{\n  "coat": "%s",\n  "restReminder": %s,\n  "restMinutes": %s,\n  "saverTheme": "%s"\n}\n' "$1" "$r" "$m" "${3:-$(theme)}" > "$COATFILE.tmp" && mv "$COATFILE.tmp" "$COATFILE"
 }
 rest_minutes() { sed -n 's/.*"restMinutes"[[:space:]]*:[[:space:]]*\([0-9]*\).*/\1/p' "$COATFILE" 2>/dev/null | head -1 | grep -E '^(30|60|120|180)$' || echo 120; }
 
@@ -48,7 +52,10 @@ case "${1:-status}" in
       off|30|60|120|180) save "$(coat)" "$2" ;;
       *) echo "rest: off, 30, 60, 120 or 180 (minutes)" >&2; exit 2 ;;
     esac ;;
+  theme)
+    if [[ ${2:-} =~ ^($THEMES)$ ]]; then save "$(coat)" "$(rest)" "$2"
+    else echo "theme: ${THEMES//|/, }" >&2; exit 2; fi ;;
   saver)  quickshell -p "$HOME/.local/share/cat-screensaver/shell.qml" ipc call catsaver start >/dev/null 2>&1 ;;
-  *) echo "usage: cat.sh status|show|hide|summon|trip|sleep|pet|feed|saver|coat <name>|rest <off|30|60|120|180>" >&2; exit 2 ;;
+  *) echo "usage: cat.sh status|show|hide|summon|trip|sleep|pet|feed|saver|coat <name>|rest <off|30|60|120|180>|theme <name>" >&2; exit 2 ;;
 esac
-echo "$(running && echo on || echo off) $(coat) rest-$(rest)"
+echo "$(running && echo on || echo off) $(coat) rest-$(rest) theme-$(theme)"

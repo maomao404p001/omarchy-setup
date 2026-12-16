@@ -12,6 +12,13 @@ import Quickshell.Io
 // Its x is global (logical layout coords); its height is "elev" above the floor,
 // and each screen draws the floor at its own bottom edge.
 // Now and then it sets off on a trip to another monitor.
+// Called (ipc summon), it runs over to the pointer.
+// Fed (ipc feed), a dried fish drops in front of it and it eats it; the sixth fish in a
+// round is too many, and it swells up giant for a while with a note to take a break.
+// Break reminder: after 2 hours of screen time ("restMinutes" in cat.json; five minutes
+// away resets it) it grows giant and plays with its toy mouse until clicked.
+// Settings, read live: ~/.config/omarchy/cat.json (coat, restReminder, restMinutes), set by
+// the bar's cat card (plugins/pin.desktop-cat).
 // Call it to the mouse pointer:  qs -p ~/.local/share/desktop-cat/shell.qml ipc call cat summon
 // Testing without a mouse (same code paths): ipc call cat grab X Y / move X Y / release / pet /
 //   hover true|false / mode sleep / state     (X, Y in global layout coordinates)
@@ -170,6 +177,8 @@ ShellRoot {
     function maxElevFor(s) { return s ? Math.max(0, s.height - catH - floorMargin) : 0 }
 
     function setMode(m) {
+        // called away from a half-eaten fish (summoned, sent to sleep, picked up): it goes in a while
+        if (mode === "eat" && m !== "happy" && fishOut) { fishGone.interval = 4000; fishGone.restart() }
         mode = m
         frame = 0
         summoned = false                                    // any new mode ends a run over (summonTo sets it again)
@@ -584,7 +593,8 @@ ShellRoot {
 
     function feed() {
         if (bigReason !== "") return
-        if (fishOut && fishStage === 2 && mode !== "eat") clearFish()   // only bones left: sweep them away
+        // a fish lying about (bones, or one it was called away from) is swept away for the new one
+        if (fishOut && fishDown && mode !== "eat") clearFish()
         if (!placed || dragging || mode === "held" || mode === "fall" || fishOut || stuffed) return
         feedCount++
         const s = screenAt(gx + catW / 2)

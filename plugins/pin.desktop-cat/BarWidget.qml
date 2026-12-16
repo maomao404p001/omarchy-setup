@@ -5,8 +5,9 @@ import qs.Commons as Commons
 import qs.Ui
 
 // Bar control for the pixel desktop cat (~/.local/share/desktop-cat).
-// Left click opens a card: call the cat over, send it to the other screen,
-// put it to sleep, pet it, or hide/show it. Everything goes through cat.sh.
+// Left click opens a card: call the cat over, feed it, pet it, put it to sleep, send it
+// to the other screen, play the screensaver, hide/show it; under "Settings" the coat,
+// the break reminder and the screensaver theme. Everything goes through cat.sh.
 BarWidget {
   id: root
 
@@ -15,6 +16,7 @@ BarWidget {
   implicitHeight: icon.implicitHeight
 
   property bool popupOpen: false
+  property bool settingsOpen: false
   property bool catOn: true
   property bool failed: false
   property string action: "status"
@@ -22,6 +24,8 @@ BarWidget {
   property string coat: "ginger"
   property string rest: "120"                         // "off" or minutes; 2 hours unless set
   readonly property var rests: ["off", "30", "60", "120", "180"]
+  property string saverTheme: "auto"
+  readonly property var themes: ["auto", "plain", "christmas", "newyear", "lantern", "dragonboat", "midautumn", "halloween", "valentine"]
   readonly property var coats: ["ginger", "tuxedo", "white", "calico"]
 
   function close() {
@@ -47,7 +51,7 @@ BarWidget {
              .concat(root.actionArg ? [root.actionArg] : [])
     stdout: StdioCollector { id: result; waitForEnd: true }
     onExited: function(exitCode) {
-      const m = /^(on|off) (ginger|tuxedo|white|calico) rest-(off|30|60|120|180)$/.exec(result.text.trim())
+      const m = /^(on|off) (ginger|tuxedo|white|calico) rest-(off|30|60|120|180) theme-([a-z]+)$/.exec(result.text.trim())
       if (exitCode !== 0 || !m) {
         root.failed = true
         return
@@ -55,6 +59,7 @@ BarWidget {
       root.catOn = m[1] === "on"
       root.coat = m[2]
       root.rest = m[3]
+      root.saverTheme = m[4]
     }
   }
 
@@ -98,6 +103,7 @@ BarWidget {
           width: parent.width - status.width - parent.spacing
           text: strings.t("title")
           font.bold: true
+          wrapMode: Text.WordWrap
         }
 
         Label {
@@ -107,88 +113,95 @@ BarWidget {
         }
       }
 
-      // coat: four small buttons in a row, the one in use selected
-      Label {
-        text: strings.t("coat")
-        opacity: 0.7
-      }
-      Row {
-        id: coatRow
+      // things to do with the cat: six small buttons, two rows of three
+      Grid {
+        id: actions
+        visible: root.catOn
         width: parent.width
+        columns: 3
         spacing: Style.space(4)
         Repeater {
-          model: root.coats
+          model: [
+            ["summon", "\u{F070E}"], ["feed", "\u{F023A}"], ["pet", "\u{F10F1}"],
+            ["sleep", "\u{F04B2}"], ["trip", "\u{F04E1}"], ["saver", "\u{F0594}"]
+          ]
           Button {
-            required property string modelData
-            width: (coatRow.width - coatRow.spacing * 3) / 4
+            required property var modelData
+            width: (actions.width - actions.spacing * 2) / 3
             focusable: true
             bordered: true
-            selected: root.coat === modelData
-            text: strings.t("coat." + modelData)
+            iconText: modelData[1]
+            text: strings.t("short." + modelData[0])
+            tooltipText: strings.t(modelData[0])
             foreground: Commons.Color.popups.text
             enabled: !request.running
-            onClicked: root.run("coat", modelData)
+            onClicked: {
+              const a = modelData[0]
+              if (a === "summon" || a === "trip" || a === "saver")
+                root.close()
+              root.run(a)
+            }
           }
         }
       }
 
-      Repeater {
-        model: root.catOn ? ["summon", "feed", "trip", "sleep", "pet"] : []
-
-        Button {
-          required property string modelData
-          width: content.width
-          focusable: true
-          bordered: true
-          text: strings.t(modelData)
-          foreground: Commons.Color.popups.text
-          enabled: !request.running
-          onClicked: {
-            root.run(modelData)
-            if (modelData === "summon" || modelData === "trip")
-              root.close()
-          }
-        }
-      }
-
-      // the screen-time break reminder: a giant cat playing with its toy mouse
-      Label {
-        text: strings.t("rest")
-        opacity: 0.7
-      }
-      Row {
-        id: restRow
-        width: parent.width
-        spacing: Style.space(4)
-        Repeater {
-          model: root.rests
-          Button {
-            required property string modelData
-            width: (restRow.width - restRow.spacing * (root.rests.length - 1)) / root.rests.length
-            focusable: true
-            bordered: true
-            selected: root.rest === modelData
-            text: strings.t("rest." + modelData)
-            foreground: Commons.Color.popups.text
-            enabled: !request.running
-            onClicked: root.run("rest", modelData)
-          }
-        }
-      }
-
+      // settings, folded away until wanted
       Button {
         width: parent.width
         focusable: true
-        bordered: true
-        text: strings.t("saver")
+        leftAlign: true
+        iconText: root.settingsOpen ? "\u{F0140}" : "\u{F0142}"
+        text: strings.t("settings")
         foreground: Commons.Color.popups.text
-        enabled: !request.running
-        onClicked: { root.close(); root.run("saver") }
+        onClicked: root.settingsOpen = !root.settingsOpen
+      }
+
+      Column {
+        visible: root.settingsOpen
+        width: parent.width
+        spacing: Style.space(6)
+
+        // each setting: a small heading and its choices, the one in use selected
+        Repeater {
+          model: [
+            { action: "coat",  options: root.coats,  current: root.coat,       perRow: 4 },
+            { action: "rest",  options: root.rests,  current: root.rest,       perRow: 5 },
+            { action: "theme", options: root.themes, current: root.saverTheme, perRow: 3 }
+          ]
+          Column {
+            id: choice
+            required property var modelData
+            width: parent.width
+            spacing: Style.space(3)
+            Label { text: strings.t(choice.modelData.action); opacity: 0.7 }
+            Grid {
+              id: choiceGrid
+              width: parent.width
+              columns: choice.modelData.perRow
+              spacing: Style.space(4)
+              Repeater {
+                model: choice.modelData.options
+                Button {
+                  required property string modelData
+                  width: (choiceGrid.width - choiceGrid.spacing * (choiceGrid.columns - 1)) / choiceGrid.columns
+                  focusable: true
+                  bordered: true
+                  selected: choice.modelData.current === modelData
+                  text: strings.t(choice.modelData.action + "." + modelData)
+                  foreground: Commons.Color.popups.text
+                  enabled: !request.running
+                  onClicked: root.run(choice.modelData.action, modelData)
+                }
+              }
+            }
+          }
+        }
       }
 
       Button {
         width: parent.width
         focusable: true
+        iconText: root.catOn ? "\u{F0209}" : "\u{F0208}"
         text: strings.t(root.catOn ? "hide" : "show")
         foreground: Commons.Color.popups.text
         enabled: !request.running

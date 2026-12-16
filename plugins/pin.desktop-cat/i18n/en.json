@@ -21,5 +21,22 @@
   "rest.30": "30m",
   "rest.60": "1h",
   "rest.120": "2h",
-  "rest.180": "3h"
+  "rest.180": "3h",
+  "theme": "Screensaver theme (auto: by holiday)",
+  "theme.auto": "Auto",
+  "theme.plain": "Plain",
+  "theme.christmas": "Christmas",
+  "theme.newyear": "New Year",
+  "theme.lantern": "Lanterns",
+  "theme.dragonboat": "Dragon Boat",
+  "theme.midautumn": "Mid-Autumn",
+  "theme.halloween": "Halloween",
+  "theme.valentine": "Valentine",
+  "short.summon": "Come",
+  "short.feed": "Feed",
+  "short.pet": "Pet",
+  "short.sleep": "Nap",
+  "short.trip": "Travel",
+  "short.saver": "Saver",
+  "settings": "Settings"
 }

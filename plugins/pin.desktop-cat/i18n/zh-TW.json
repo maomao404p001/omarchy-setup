@@ -1,5 +1,5 @@
 {
-  "title": "桌寵貓",
+  "title": "小貓咪陪你度過每一天",
   "on": "在外面閒晃",
   "off": "躲起來了",
   "summon": "過來這裡",
@@ -21,5 +21,22 @@
   "rest.30": "30分",
   "rest.60": "1時",
   "rest.120": "2時",
-  "rest.180": "3時"
+  "rest.180": "3時",
+  "theme": "螢幕保護程式主題（自動依節日）",
+  "theme.auto": "自動",
+  "theme.plain": "平常",
+  "theme.christmas": "聖誕",
+  "theme.newyear": "新年",
+  "theme.lantern": "元宵",
+  "theme.dragonboat": "端午",
+  "theme.midautumn": "中秋",
+  "theme.halloween": "萬聖",
+  "theme.valentine": "情人",
+  "short.summon": "過來",
+  "short.feed": "餵魚",
+  "short.pet": "摸摸",
+  "short.sleep": "睡覺",
+  "short.trip": "換螢幕",
+  "short.saver": "螢幕",
+  "settings": "設定"
 }
