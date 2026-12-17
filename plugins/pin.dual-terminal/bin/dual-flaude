@@ -1,0 +1,177 @@
+#!/usr/bin/python3 -I
+"""Talk to Flaude from a terminal: P2's way into the same conversations P1 sees in the browser.
+
+  type a line + Enter   send it to the current conversation
+  /1 /2 ...             switch conversation      /l  list them again
+  /n                    new chat                 /q  quit
+"""
+import json, os, readline, subprocess, sys, threading, time, urllib.request
+
+URL = os.environ.get("FLAUDE_URL", "http://127.0.0.1:4497")
+FLAUDE_DIR = os.path.expanduser(os.environ.get("FLAUDE_DIR", "~/Work/flaude"))
+ORANGE, DIM, BOLD, RESET = "\033[38;2;255;177;92m", "\033[2m", "\033[1m", "\033[0m"
+
+lock = threading.Lock()
+current = None
+seen = {}  # conversation id -> ids of items already printed
+busy = {}
+
+
+def api(path, body=None):
+    request = urllib.request.Request(URL + path, method="POST" if body is not None else "GET",
+                                     data=json.dumps(body).encode() if body is not None else None,
+                                     headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=10) as response:
+        return json.load(response)
+
+
+def say(text):
+    """Print above the prompt without eating what is being typed."""
+    with lock:
+        if threading.current_thread() is threading.main_thread():
+            sys.stdout.write(text + "\n")  # input() draws the prompt itself
+        else:
+            line = readline.get_line_buffer()
+            sys.stdout.write("\r\033[K" + text + "\n" + prompt(plain=True) + line)
+        sys.stdout.flush()
+
+
+def prompt(plain=False):
+    # \001 \002 tell readline the colour codes take no room on screen.
+    a, b = ("", "") if plain else ("\001", "\002")
+    return f"{a}{ORANGE}{b}P2{a}{RESET}{DIM}{b}·{names.get(current, '?')}{a}{RESET}{b} › "
+
+
+names = {}
+
+
+def conversations(state):
+    return [cid for space in sorted(state["spaces"], key=int) for cid in state["spaces"][space]["tiles"]
+            if cid in state["convs"]]
+
+
+def show_list(state):
+    lines = [f"{BOLD}Flaude 的對話{RESET}"]
+    for n, cid in enumerate(conversations(state), 1):
+        conv = state["convs"][cid]
+        kind = "聊天" if conv.get("chat") else "工作"
+        mark = "▶" if cid == current else " "
+        doing = f" {DIM}(跑中){RESET}" if conv["mode"] != "idle" else ""
+        lines.append(f" {mark} /{n}  {conv['name']}  {DIM}{kind}{RESET}{doing}")
+    lines.append(f"{DIM}/數字 切換 · /n 新聊天 · /l 列表 · /q 離開 · 直接打字送出{RESET}")
+    say("\n".join(lines))
+
+
+def item_text(item):
+    kind, text = item.get("kind"), (item.get("text") or "").rstrip()
+    if kind == "user":
+        return f"{ORANGE}你：{RESET}{text}"
+    if kind == "text":
+        return f"{BOLD}Claude：{RESET}{text}"
+    label = item.get("name") or item.get("tool") or kind
+    return f"{DIM}· {label} {text[:120]}{RESET}" if text or label else None
+
+
+def follow():
+    """Print new answers in the current conversation as they finish."""
+    while True:
+        try:
+            state = api("/api/state")
+        except OSError:
+            time.sleep(2)
+            continue
+        for cid, conv in state["convs"].items():
+            names[cid] = conv["name"]
+        cid = current
+        if cid in state["items"]:
+            items = state["items"][cid]
+            running = state["convs"][cid]["mode"] != "idle"
+            done = seen.setdefault(cid, set())
+            # While Claude is still writing, hold back the last item: it is still growing.
+            for item in items[:-1] if running else items:
+                if item["id"] not in done:
+                    done.add(item["id"])
+                    text = item_text(item)
+                    if text:
+                        say(text)
+            if running and not busy.get(cid):
+                say(f"{DIM}Claude 在想…{RESET}")
+            busy[cid] = running
+        time.sleep(1)
+
+
+def switch(state, n):
+    global current
+    convs = conversations(state)
+    if not 1 <= n <= len(convs):
+        say("沒有這個號碼")
+        return
+    current = convs[n - 1]
+    items = state["items"].get(current, [])
+    seen[current] = {item["id"] for item in items}
+    recent = [text for text in map(item_text, items[-4:]) if text]
+    say(f"{BOLD}── {state['convs'][current]['name']} ──{RESET}" + ("\n" + "\n".join(recent) if recent else ""))
+
+
+def ensure_server():
+    try:
+        return api("/api/state")
+    except OSError:
+        pass
+    print("Flaude 沒開，幫你開…")
+    subprocess.Popen(["node", "server.js"], cwd=FLAUDE_DIR, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
+    for _ in range(30):
+        time.sleep(0.5)
+        try:
+            return api("/api/state")
+        except OSError:
+            pass
+    sys.exit("Flaude 開不起來（~/Work/flaude）")
+
+
+def main():
+    global current
+    state = ensure_server()
+    for cid, conv in state["convs"].items():
+        names[cid] = conv["name"]
+    convs = conversations(state)
+    if convs:
+        switch(state, 1)
+    show_list(state)
+    threading.Thread(target=follow, daemon=True).start()
+    while True:
+        try:
+            line = input(prompt()).strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return
+        if not line:
+            continue
+        try:
+            if line in ("/q", "/quit"):
+                return
+            if line == "/l":
+                show_list(api("/api/state"))
+            elif line == "/n":
+                cid = api("/api/new", {})["id"]
+                state = api("/api/state")
+                names.update({k: v["name"] for k, v in state["convs"].items()})
+                switch(state, conversations(state).index(cid) + 1)
+            elif line[0] == "/" and line[1:].isdigit():
+                switch(api("/api/state"), int(line[1:]))
+            elif current is None:
+                say("先選一個對話（/1）或開新的（/n）")
+            else:
+                api("/api/send", {"conv": current, "text": line, "typed": True})
+        except urllib.error.HTTPError as error:
+            try:
+                say(f"Flaude：{json.load(error).get('error')}")
+            except ValueError:
+                say(f"Flaude：{error}")
+        except OSError as error:
+            say(f"連不到 Flaude：{error}")
+
+
+if __name__ == "__main__":
+    main()

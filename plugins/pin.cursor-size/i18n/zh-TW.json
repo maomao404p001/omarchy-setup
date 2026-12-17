@@ -1,0 +1,11 @@
+{
+  "title": "游標大小",
+  "size": "%1 px",
+  "removeOn": "去背：開",
+  "removeOff": "去背：關",
+  "paste": "貼上剪貼簿圖片",
+  "restore": "切回 Breeze Snow HD",
+  "pasteError": "無法使用剪貼簿圖片。請複製圖片後再試一次。",
+  "error": "無法套用游標設定。",
+  "working": "正在套用…"
+}

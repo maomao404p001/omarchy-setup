@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "pin.dual-terminal",
+  "name": "Dual Terminal",
+  "version": "1.0.0",
+  "author": "pin",
+  "description": "Open two terminals with independent physical keyboards",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "Dual Terminal",
+    "description": "Open two terminals with independent physical keyboards",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

@@ -1,0 +1,302 @@
+#!/usr/bin/python3 -I
+"""P2 keyboard daemon for dual-terminal.
+
+Grabs the P2 keyboard (Hyprland stops seeing it), runs its keys through a
+private fcitx5 input context (P2's own 中/英 state, 注音 included), and types
+the result into the P2 tmux session.
+
+P2 keys:  Super+I / Super+Space  中/英
+          Super+T  new tab        Super+W  close tab
+          Super+1..9  go to tab   Super+Left/Right  previous/next tab
+          Super+F  Flaude tab
+"""
+import fcntl, glob, os, struct, subprocess, sys
+
+import gi
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib
+
+SOCKET, SESSION = "dual-p2", "p2"
+DEVICE_GLOB = os.environ.get("DUAL_P2_DEVICES", "/dev/input/by-id/usb-2e3c_WIN_60_HE-*event-*")
+FLAUDE_CLIENT = os.path.join(os.path.dirname(os.path.realpath(__file__)), "dual-flaude")
+EVIOCGRAB = 0x40044590
+EVENT = struct.Struct("llHHi")
+EV_KEY = 1
+
+# Linux keycode -> (plain, shifted) for a US layout.
+CHARS = {
+    2: "1!", 3: "2@", 4: "3#", 5: "4$", 6: "5%", 7: "6^", 8: "7&", 9: "8*", 10: "9(", 11: "0)",
+    12: "-_", 13: "=+", 16: "qQ", 17: "wW", 18: "eE", 19: "rR", 20: "tT", 21: "yY", 22: "uU",
+    23: "iI", 24: "oO", 25: "pP", 26: "[{", 27: "]}", 30: "aA", 31: "sS", 32: "dD", 33: "fF",
+    34: "gG", 35: "hH", 36: "jJ", 37: "kK", 38: "lL", 39: ";:", 40: "'\"", 41: "`~", 43: "\\|",
+    44: "zZ", 45: "xX", 46: "cC", 47: "vV", 48: "bB", 49: "nN", 50: "mM", 51: ",<", 52: ".>",
+    53: "/?", 57: "  ",
+}
+# Linux keycode -> (tmux key name, X keysym)
+NAMED = {
+    1: ("Escape", 0xFF1B), 14: ("BSpace", 0xFF08), 15: ("Tab", 0xFF09), 28: ("Enter", 0xFF0D),
+    96: ("Enter", 0xFF8D), 102: ("Home", 0xFF50), 103: ("Up", 0xFF52), 104: ("PPage", 0xFF55),
+    105: ("Left", 0xFF51), 106: ("Right", 0xFF53), 107: ("End", 0xFF57), 108: ("Down", 0xFF54),
+    109: ("NPage", 0xFF56), 110: ("IC", 0xFF63), 111: ("DC", 0xFFFF),
+    **{59 + i: (f"F{i + 1}", 0xFFBE + i) for i in range(10)}, 87: ("F11", 0xFFC8), 88: ("F12", 0xFFC9),
+}
+MODIFIERS = {42: 0xFFE1, 54: 0xFFE2, 29: 0xFFE3, 97: 0xFFE4, 56: 0xFFE9, 100: 0xFFEA, 125: 0xFFEB, 126: 0xFFEC}
+SHIFT, CTRL, ALT, SUPER = {42, 54}, {29, 97}, {56, 100}, {125, 126}
+KEYSYM_NAMES = {sym: name for name, sym in NAMED.values()}
+TRIGGER = 0xFF2A  # Zenkaku_Hankaku: one of the fcitx trigger keys on this machine
+
+CAP_PREEDIT, CAP_FORMATTED, CAP_IM_INFO, CAP_PANEL = 1 << 1, 1 << 4, 1 << 23, 1 << 39
+IC_IFACE = "org.fcitx.Fcitx.InputContext1"
+
+out = []  # tmux commands waiting to be sent, in order
+redraw = False  # status line changed
+held = set()
+
+
+def tmux(*args):
+    return subprocess.run(["tmux", "-L", SOCKET, *args], stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL).returncode
+
+
+def flush():
+    global redraw
+    if not out:
+        return
+    if redraw:
+        out.append(["refresh-client", "-S"])  # last: it fails while no terminal is attached
+        redraw = False
+    argv = []
+    for command in out:
+        argv += [*command, ";"]
+    out.clear()
+    if tmux(*argv[:-1]) != 0 and tmux("has-session", "-t", SESSION) != 0:
+        loop.quit()
+
+
+def type_bytes(data):
+    if data:
+        out.append(["send-keys", "-t", SESSION, "-H", *(f"{b:02x}" for b in data)])
+
+
+def type_key(name, shift=False, ctrl=False, alt=False):
+    prefix = ("C-" if ctrl else "") + ("M-" if alt else "") + ("S-" if shift and name != "Enter" else "")
+    out.append(["send-keys", "-t", SESSION, prefix + name])
+
+
+def type_char(char, ctrl=False, alt=False):
+    if ctrl:
+        if char.isalpha():
+            data = bytes([ord(char.lower()) & 0x1F])
+        elif char in "[@ 2":
+            data = b"\x1b" if char == "[" else b"\x00"
+        else:
+            return
+    else:
+        data = char.encode()
+    type_bytes(b"\x1b" + data if alt else data)
+
+
+def type_plain(code):
+    """Type a key the input method did not want."""
+    shift, ctrl, alt = bool(held & SHIFT), bool(held & CTRL), bool(held & ALT)
+    if code in CHARS:
+        type_char(CHARS[code][shift], ctrl, alt)
+    elif code in NAMED:
+        type_key(NAMED[code][0], shift, ctrl, alt)
+
+
+def status(**values):
+    for key, value in values.items():
+        value = value.replace("#", "##")
+        out.append(["set", "-g", f"@{key}", value + (" " if value.endswith(";") else "")])
+    global redraw
+    redraw = True
+
+
+# ---------------------------------------------------------------- input method
+
+class InputMethod:
+    def __init__(self):
+        self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        reply = self.bus.call_sync(
+            "org.fcitx.Fcitx5", "/org/freedesktop/portal/inputmethod", "org.fcitx.Fcitx.InputMethod1",
+            "CreateInputContext", GLib.Variant("(a(ss))", ([("program", "dual-terminal-p2")],)),
+            None, 0, 2000, None)
+        self.path = reply.unpack()[0]
+        self.bus.signal_subscribe("org.fcitx.Fcitx5", IC_IFACE, None, self.path, None, 0, self.signal)
+        self.call("SetCapability", "(t)", (CAP_PREEDIT | CAP_FORMATTED | CAP_IM_INFO | CAP_PANEL,))
+        self.call("FocusIn")
+        self.preedit = self.candidates = ""
+
+    def call(self, method, signature=None, args=None):
+        reply = self.bus.call_sync("org.fcitx.Fcitx5", self.path, IC_IFACE, method,
+                                   GLib.Variant(signature, args) if signature else None,
+                                   None, 0, 2000, None)
+        # Deliver the signals this call caused (commits, preedit) before the next key.
+        context = GLib.MainContext.default()
+        while context.pending():
+            context.iteration(False)
+        return reply.unpack() if reply else ()
+
+    def key(self, keysym, code, state, release):
+        return self.call("ProcessKeyEvent", "(uuubu)", (keysym, code + 8, state, release, 0))[0]
+
+    def signal(self, _bus, _sender, _path, _iface, name, params):
+        GLib.idle_add(lambda: flush() and False)
+        args = params.unpack()
+        if name == "CommitString":
+            type_bytes(args[0].encode())
+        elif name == "CurrentIM":
+            status(ime_mode="中" if args[1] != "keyboard-us" else "EN")
+        elif name == "UpdateFormattedPreedit":
+            self.preedit = "".join(text for text, _ in args[0])
+            self.show()
+        elif name == "UpdateClientSideUI":
+            preedit, _, aux_up, _, candidates, index = args[:6]
+            if preedit:
+                self.preedit = "".join(text for text, _ in preedit)
+            words = [f"{label}{text}" for label, text in candidates]
+            if 0 <= index < len(words):
+                words[index] = f"[{words[index]}]"
+            self.candidates = " ".join(words) or "".join(text for text, _ in aux_up)
+            self.show()
+        elif name == "ForwardKey" and not args[2]:
+            keysym, state = args[0], args[1]
+            if keysym in KEYSYM_NAMES:
+                type_key(KEYSYM_NAMES[keysym], bool(state & 1), bool(state & 4), bool(state & 8))
+            elif 0x20 <= keysym < 0x7F:
+                type_char(chr(keysym), bool(state & 4), bool(state & 8))
+
+    def show(self):
+        status(ime_pre=self.preedit, ime_cand=self.candidates)
+
+    def close(self):
+        try:
+            self.call("DestroyIC")
+        except GLib.Error:
+            pass
+
+
+ime = None
+
+
+def state_mask():
+    return (1 if held & SHIFT else 0) | (4 if held & CTRL else 0) | (8 if held & ALT else 0) | (0x40 if held & SUPER else 0)
+
+
+def keysym_of(code):
+    if code in CHARS:
+        return ord(CHARS[code][bool(held & SHIFT)])
+    if code in NAMED:
+        return NAMED[code][1]
+    return MODIFIERS.get(code)
+
+
+# ---------------------------------------------------------------- tabs
+
+def windows():
+    run = subprocess.run(["tmux", "-L", SOCKET, "list-windows", "-t", SESSION, "-F", "#{window_name}"],
+                         capture_output=True, text=True)
+    return run.stdout.split()
+
+
+def hotkey(code):
+    """Super+key on the P2 keyboard. Returns True when it was one of ours."""
+    if code in (23, 57):  # I, Space
+        toggle_ime()
+    elif code == 20:  # T
+        out.append(["new-window", "-t", SESSION])
+    elif code == 17:  # W
+        if len(windows()) > 1:
+            out.append(["kill-window", "-t", SESSION])
+    elif 2 <= code <= 10:  # 1..9
+        out.append(["select-window", "-t", f"{SESSION}:{code - 1}"])
+    elif code in (105, 26):  # Left, [
+        out.append(["previous-window", "-t", SESSION])
+    elif code in (106, 27):  # Right, ]
+        out.append(["next-window", "-t", SESSION])
+    elif code == 33:  # F
+        if "flaude" in windows():
+            out.append(["select-window", "-t", f"{SESSION}:flaude"])
+        else:
+            out.append(["new-window", "-t", SESSION, "-n", "flaude", FLAUDE_CLIENT])
+    else:
+        return False
+    return True
+
+
+def toggle_ime():
+    if ime:
+        ime.key(TRIGGER, 0, 0, False)
+        ime.key(TRIGGER, 0, 0, True)
+
+
+# ---------------------------------------------------------------- keyboard
+
+def on_key(code, value):
+    pressed = value != 0
+    if code in MODIFIERS:
+        (held.add if pressed else held.discard)(code)
+        if ime and value != 2:
+            ime.key(MODIFIERS[code], code, state_mask(), not pressed)
+        return
+    if held & SUPER:
+        if pressed:
+            hotkey(code)
+        return
+    keysym = keysym_of(code)
+    if ime and keysym is not None:
+        if ime.key(keysym, code, state_mask(), not pressed):
+            return
+    if pressed:
+        type_plain(code)
+
+
+def on_device(fd, _condition):
+    try:
+        data = os.read(fd, EVENT.size * 64)
+    except BlockingIOError:
+        return True
+    except OSError:  # keyboard unplugged
+        loop.quit()
+        return False
+    for offset in range(0, len(data) - EVENT.size + 1, EVENT.size):
+        _, _, kind, code, value = EVENT.unpack_from(data, offset)
+        if kind == EV_KEY:
+            on_key(code, value)
+    flush()
+    return True
+
+
+def watchdog():
+    if tmux("has-session", "-t", SESSION) != 0:
+        loop.quit()
+    return True
+
+
+def main():
+    global ime, loop
+    paths = sorted({os.path.realpath(p) for p in glob.glob(DEVICE_GLOB)})
+    if not paths:
+        sys.exit("P2 keyboard not found")
+    loop = GLib.MainLoop()
+    for path in paths:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+        fcntl.ioctl(fd, EVIOCGRAB, 1)
+        GLib.io_add_watch(fd, GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, on_device)
+    try:
+        ime = InputMethod()
+    except GLib.Error as error:
+        print(f"no input method, English only: {error.message}", file=sys.stderr)
+        status(ime_mode="EN")
+    flush()
+    GLib.timeout_add_seconds(1, watchdog)
+    try:
+        loop.run()
+    finally:
+        if ime:
+            ime.close()
+
+
+if __name__ == "__main__":
+    main()

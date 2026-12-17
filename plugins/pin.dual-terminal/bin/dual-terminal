@@ -1,0 +1,57 @@
+#!/usr/bin/bash
+# Two-player terminals: P1 types with the normal keyboards (blue cursor),
+# P2 types with the WIN 60 HE (orange cursor). Both at the same time.
+# Run again to stop.
+set -u
+
+devices=(/dev/input/by-id/usb-2e3c_WIN_60_HE-*event-*)
+rule=/etc/udev/rules.d/70-dual-terminal.rules
+state=${XDG_RUNTIME_DIR:?}/dual-terminal.pid
+notify() { notify-send -a "雙人終端" "雙人終端" "$1"; }
+
+stop() {
+  [[ -f $state ]] && kill "$(<"$state")" 2>/dev/null
+  rm -f "$state"
+  tmux -L dual-p2 kill-server 2>/dev/null
+  hyprctl dispatch closewindow 'class:^dual-terminal\.p1$' >/dev/null
+}
+
+if [[ -f $state ]] && kill -0 "$(<"$state")" 2>/dev/null; then
+  stop
+  exit 0
+fi
+
+if [[ ! -e ${devices[0]} ]]; then
+  notify "找不到 P2 鍵盤（WIN 60 HE），請先插上。"
+  exit 1
+fi
+
+# One-time: let the logged-in user read the P2 keyboard.
+if [[ ! -r ${devices[0]} ]]; then
+  pkexec /usr/bin/sh -c "printf '%s\n' 'SUBSYSTEM==\"input\", KERNEL==\"event*\", ATTRS{idVendor}==\"2e3c\", ATTRS{idProduct}==\"c365\", TAG+=\"uaccess\"' > $rule && udevadm control --reload && udevadm trigger --action=change --subsystem-match=input && udevadm settle" \
+    || { notify "沒有取得權限，取消。"; exit 1; }
+  for _ in {1..30}; do [[ -r ${devices[0]} ]] && break; sleep 0.1; done
+  [[ -r ${devices[0]} ]] || { notify "權限設定失敗。"; exit 1; }
+fi
+
+p1=(--override="colors-dark.cursor=101820 64b5ff" --override="colors-light.cursor=101820 64b5ff")
+p2=(--override="colors-dark.cursor=101820 ffb15c" --override="colors-light.cursor=101820 ffb15c")
+
+tmux -L dual-p2 kill-server 2>/dev/null
+tmux -L dual-p2 -f "$HOME/.config/dual-terminal/tmux.conf" new-session -d -s p2 -x 120 -y 40
+
+setsid -f foot --app-id=dual-terminal.p1 --title="P1" "${p1[@]}" \
+  --override=cursor.unfocused-style=unchanged >/dev/null 2>&1
+setsid -f foot --app-id=dual-terminal.p2 --title="P2" "${p2[@]}" \
+  --override=cursor.unfocused-style=unchanged \
+  tmux -L dual-p2 attach -t p2 >/dev/null 2>&1
+
+setsid "$HOME/.local/bin/dual-terminal-p2d" >/dev/null 2>"$XDG_RUNTIME_DIR/dual-terminal.log" &
+echo $! >"$state"
+sleep 0.3
+if ! kill -0 "$(<"$state")" 2>/dev/null; then
+  notify "P2 鍵盤啟動失敗：$(tail -1 "$XDG_RUNTIME_DIR/dual-terminal.log")"
+  stop
+  exit 1
+fi
+notify "開好了：P1 藍色游標用一般鍵盤，P2 橘色游標用 WIN 60 HE（Super+I 中/英、Super+T 分頁、Super+F Flaude）。再按一次 2P 關閉。"

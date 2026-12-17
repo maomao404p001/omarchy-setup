@@ -1,19 +1,13 @@
 {
-  "version": 1,
-  "idle": {
-    "screensaver": 150,
-    "lock": 300
-  },
   "bar": {
-    "position": "top",
     "background": "none",
     "layout": {
-      "left": [
+      "center": [
         {
-          "id": "omarchy.menu"
-        },
-        {
-          "id": "jeffby8.workspaces"
+          "format": "yyyy-MM-dd HH:mm",
+          "formatAlt": "d MMMM 'W'ww yyyy",
+          "id": "omarchy.clock",
+          "verticalFormat": "HH\n—\nmm"
         }
       ],
       "centerBegin": [
@@ -21,24 +15,31 @@
           "id": "omarchy.indicators"
         }
       ],
-      "center": [
-        {
-          "id": "omarchy.clock",
-          "format": "ddd d MMM HH:mm",
-          "formatAlt": "d MMMM 'W'ww yyyy",
-          "verticalFormat": "HH\n—\nmm"
-        }
-      ],
       "centerEnd": [
         {
-          "id": "jeffby8.elsewhen",
           "cities": [
             {
               "name": "Taipei",
               "zone": "Asia/Taipei"
+            },
+            {
+              "name": "Los Angeles",
+              "zone": "America/Los_Angeles"
+            },
+            {
+              "name": "New York",
+              "zone": "America/New_York"
+            },
+            {
+              "name": "London",
+              "zone": "Europe/London"
+            },
+            {
+              "name": "Dubai",
+              "zone": "Asia/Dubai"
             }
           ],
-          "hour24": false
+          "id": "omarchy.elsewhen"
         },
         {
           "id": "omarchy.weather"
@@ -47,12 +48,38 @@
           "id": "omarchy.system-update"
         }
       ],
+      "left": [
+        {
+          "id": "omarchy.menu"
+        },
+        {
+          "id": "omarchy.workspaces"
+        }
+      ],
       "right": [
         {
           "id": "omarchy.tray"
         },
         {
           "id": "jeffby8.coolant"
+        },
+        {
+          "id": "jeffby8.window-titles"
+        },
+        {
+          "id": "omarchy.tailscale"
+        },
+        {
+          "id": "pin.dual-terminal"
+        },
+        {
+          "id": "pin.cursor-size"
+        },
+        {
+          "id": "pin.bar-size"
+        },
+        {
+          "id": "pin.desktop-cat"
         },
         {
           "id": "omarchy.camera"
@@ -87,10 +114,10 @@
           "id": "superwhisper.panel"
         }
       ]
-    }
+    },
+    "position": "top"
   },
   "dock": {
-    "position": "bottom",
     "background": "auto",
     "pinned": [
       "folio",
@@ -101,26 +128,13 @@
       "omawrite",
       "cliamp",
       "Game Vibes"
-    ]
+    ],
+    "position": "bottom"
   },
-  "plugins": [
-    {
-      "id": "jeffby8.bigtype"
-    },
-    {
-      "id": "jeffby8.focus-finger"
-    },
-    {
-      "id": "jeffby8.keycaps"
-    },
-    {
-      "id": "jeffby8.scroll-arrows"
-    },
-    {
-      "id": "jeffby8.window-titles"
-    },
-    {
-      "id": "jeffby8.font-panel"
-    }
-  ]
+  "idle": {
+    "lock": 300,
+    "screensaver": 150
+  },
+  "plugins": [],
+  "version": 1
 }

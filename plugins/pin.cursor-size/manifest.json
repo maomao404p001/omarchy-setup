@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "pin.cursor-size",
+  "name": "Cursor Size",
+  "version": "1.0.0",
+  "author": "pin",
+  "description": "Adjusts the Breeze Snow HD cursor size",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "Cursor Size",
+    "description": "Adjusts the Breeze Snow HD cursor size",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

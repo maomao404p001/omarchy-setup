@@ -1,0 +1,11 @@
+{
+  "title": "Cursor size",
+  "size": "%1 px",
+  "removeOn": "Remove background: On",
+  "removeOff": "Remove background: Off",
+  "paste": "Paste image from clipboard",
+  "restore": "Restore Breeze Snow HD",
+  "pasteError": "Could not use the clipboard image. Copy an image and try again.",
+  "error": "Could not apply the cursor settings.",
+  "working": "Applying…"
+}
