@@ -41,7 +41,13 @@ Item {
       var title = String(toplevel.title || "")
       var place = { x: Number(ipc.at[0]), y: Number(ipc.at[1]), width: Number(ipc.size[0]), height: Number(ipc.size[1]) }
       if (!address || !(place.width > 0 && place.height > 0)) continue
+      // The screen the window's workspace is on. A window scrolled off the
+      // side of its workspace lies, by its place alone, over the next
+      // screen, whose workspace it is not on: by this its label stays home.
+      var monitor = toplevel.workspace.monitor
       found[address] = {
+        monitor: monitor ? String(monitor.name || "") : "",
+        monitorX: monitor ? Number(monitor.x) || 0 : 0,
         title: root.names[address] || TitlesModel.clean(title),
         busy: root.busyAt(address, title),
         focused: !!toplevel.activated,
@@ -86,7 +92,8 @@ Item {
           var under = centerX >= top.x && centerX <= top.x + top.width && centerY >= top.y && centerY <= top.y + top.height
           // Scrolled off past a window pinned to the left edge: its label
           // would be drawn at that edge, on the pinned window's own.
-          var behind = centerX < top.x && top.x < 40
+          // That edge is the window's own screen's, not the desktop's.
+          var behind = centerX < top.x && top.x - top.monitorX < 40
           if (under || behind) tile.covered = true
         }
       }
@@ -695,6 +702,16 @@ Item {
   Timer { id: forgetGone; interval: 8000; onTriggered: root.gone = ({}) }
 
   function closeSession(session) {
+    // One running in the background with no window and no tmux (claude
+    // --bg) is stopped, its conversation kept. Without this it was only
+    // hidden for a few seconds and came back, nothing having been done.
+    if (session.kept && !session.tmux && !session.asleep) {
+      if (!/^[0-9a-f-]{36}$/.test(String(session.id || ""))) return
+      root.leave(session)
+      Quickshell.execDetached([root.helper, "stop", session.id])
+      afterClose.restart()
+      return
+    }
     if (!session.closed) root.leave(session)
     if (session.asleep) {
       Quickshell.execDetached([root.helper, "forget", session.id])
@@ -788,6 +805,8 @@ Item {
       }
       onHidden: function(asked) {
         root.closing = null
+        // The address comes over IPC: checked before it goes into a dispatch.
+        if (!/^0x[0-9a-fA-F]+$/.test(String(asked.address || ""))) return
         Quickshell.execDetached(["hyprctl", "dispatch", "hl.dsp.window.close({ window = 'address:" + asked.address + "' })"])
         afterClose.restart()
       }

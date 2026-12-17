@@ -58,7 +58,13 @@ FAR="$(dirname "$(readlink -f "$0")")/../../../bin/far"
 FLEET="$STATE_DIR/far/fleet.json"
 # A process's parent. From status, not stat: a name with a space in it, such
 # as "tmux: client", shifts the fields of stat.
-up() { awk '/^PPid:/ { print $2 }' "/proc/$1/status" 2>/dev/null || true; }
+# Read by bash itself: it is asked dozens of times a listing.
+up() {
+  local key value
+  { while read -r key value; do
+      if [[ $key == PPid: ]]; then printf '%s\n' "$value"; return 0; fi
+    done <"/proc/$1/status"; } 2>/dev/null || true
+}
 
 names() {
   if [[ -s $NAMES ]] && jq -e 'type == "object"' "$NAMES" >/dev/null 2>&1; then
@@ -127,7 +133,7 @@ name_started() {
     [[ $pane =~ ^[0-9]+$ ]] || return 0
     for file in "$CLAUDE_DIR"/sessions/*.json; do
       [[ -e $file ]] || continue
-      pid=$(basename "$file" .json)
+      pid=${file##*/}; pid=${pid%.json}
       [[ $pid =~ ^[0-9]+$ && -d /proc/$pid ]] || continue
       parent=$pid
       for _ in 1 2 3 4; do
@@ -151,8 +157,8 @@ case "${1:-list}" in
     name=${3:-}
     [[ $id =~ ^[0-9a-f-]{36}$ ]] || exit 1
     mkdir -p "$STATE_DIR"
-    names | jq --arg id "$id" --arg name "$name" 'if $name == "" then del(.[$id]) else .[$id] = $name end' >"$NAMES.new"
-    mv "$NAMES.new" "$NAMES"
+    names | jq --arg id "$id" --arg name "$name" 'if $name == "" then del(.[$id]) else .[$id] = $name end' >"$NAMES.new.$$"
+    mv "$NAMES.new.$$" "$NAMES"
     ;;
 
   resume)
@@ -174,7 +180,7 @@ case "${1:-list}" in
     job=""
     for file in "$CLAUDE_DIR"/sessions/*.json; do
       [[ -e $file ]] || continue
-      pid=$(basename "$file" .json)
+      pid=${file##*/}; pid=${pid%.json}
       [[ $pid =~ ^[0-9]+$ && -d /proc/$pid ]] || continue
       job=$(jq -r --arg id "$id" 'select(.kind == "bg" and .sessionId == $id) | .jobId // empty' "$file" 2>/dev/null || true)
       [[ -z $job ]] || break
@@ -291,7 +297,7 @@ case "${1:-list}" in
     alive=$(
       for file in "$CLAUDE_DIR"/sessions/*.json; do
         [[ -e $file ]] || continue
-        pid=$(basename "$file" .json)
+        pid=${file##*/}; pid=${pid%.json}
         [[ $pid =~ ^[0-9]+$ && -d /proc/$pid ]] || continue
         parent=$pid; kept=""
         for _ in 1 2 3 4; do
@@ -311,10 +317,10 @@ case "${1:-list}" in
         [[ -n $(find "$CLAUDE_DIR/projects" -maxdepth 2 -name "$id.jsonl" -print -quit 2>/dev/null) ]] || lost=$(jq -c --arg id "$id" 'del(.[$id])' <<<"$lost")
       done
       if [[ $lost != '{}' ]]; then
-        asleep | jq --argjson lost "$lost" '. + $lost' >"$ASLEEP.new" && mv "$ASLEEP.new" "$ASLEEP"
+        asleep | jq --argjson lost "$lost" '. + $lost' >"$ASLEEP.new.$$" && mv "$ASLEEP.new.$$" "$ASLEEP"
       fi
     fi
-    [[ -z $boot ]] || { jq -nc --arg boot "$boot" --argjson sessions "$alive" '{ boot: $boot, sessions: $sessions }' >"$STATE_DIR/kept-alive.json.new" && mv "$STATE_DIR/kept-alive.json.new" "$STATE_DIR/kept-alive.json"; }
+    [[ -z $boot ]] || { jq -nc --arg boot "$boot" --argjson sessions "$alive" '{ boot: $boot, sessions: $sessions }' >"$STATE_DIR/kept-alive.json.new.$$" && mv "$STATE_DIR/kept-alive.json.new.$$" "$STATE_DIR/kept-alive.json"; }
 
     free=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' /proc/meminfo)
     (( free < REAP_BELOW )) || exit 0
@@ -324,7 +330,7 @@ case "${1:-list}" in
     best=""; best_at=$now; best_id=""; best_cwd=""
     for file in "$CLAUDE_DIR"/sessions/*.json; do
       [[ -e $file ]] || continue
-      pid=$(basename "$file" .json)
+      pid=${file##*/}; pid=${pid%.json}
       [[ $pid =~ ^[0-9]+$ && -d /proc/$pid ]] || continue
       [[ $(jq -r '"\(.kind) \(.status // "")"' "$file" 2>/dev/null) == "interactive idle" ]] || continue
       # In tmux, with no window on it.
@@ -356,8 +362,8 @@ case "${1:-list}" in
     done
     [[ -n $best ]] || exit 0
     mkdir -p "$STATE_DIR"
-    asleep | jq --arg id "$best_id" --arg cwd "$best_cwd" '.[$id] = { cwd: $cwd }' >"$ASLEEP.new"
-    mv "$ASLEEP.new" "$ASLEEP"
+    asleep | jq --arg id "$best_id" --arg cwd "$best_cwd" '.[$id] = { cwd: $cwd }' >"$ASLEEP.new.$$"
+    mv "$ASLEEP.new.$$" "$ASLEEP"
     tm kill-session -t "=$best"
     echo "$best_id"
     ;;
@@ -384,8 +390,8 @@ case "${1:-list}" in
     [[ -d $cwd ]] || exit 1
     ct="$(dirname "$(readlink -f "$0")")/../../../bin/ct"
     mkdir -p "$STATE_DIR"
-    branched | jq --arg id "$id" '.[$id] = true' >"$BRANCHED.new"
-    mv "$BRANCHED.new" "$BRANCHED"
+    branched | jq --arg id "$id" '.[$id] = true' >"$BRANCHED.new.$$"
+    mv "$BRANCHED.new.$$" "$BRANCHED"
     cd "$cwd"
     if [[ -z $text ]]; then
       kept=$(CT_DETACHED=1 "$ct" --resume "$id" --fork-session | tail -n 1)
@@ -422,8 +428,25 @@ case "${1:-list}" in
     id=${2:-}
     [[ $id =~ ^[0-9a-f-]{36}$ ]] || exit 1
     mkdir -p "$STATE_DIR"
-    asleep | jq --arg id "$id" 'del(.[$id])' >"$ASLEEP.new"
-    mv "$ASLEEP.new" "$ASLEEP"
+    asleep | jq --arg id "$id" 'del(.[$id])' >"$ASLEEP.new.$$"
+    mv "$ASLEEP.new.$$" "$ASLEEP"
+    ;;
+
+  stop)
+    # A session running in the background with no window (claude --bg):
+    # stopped, its conversation kept, to be opened again from the list.
+    id=${2:-}
+    [[ $id =~ ^[0-9a-f-]{36}$ ]] || exit 1
+    job=""
+    for file in "$CLAUDE_DIR"/sessions/*.json; do
+      [[ -e $file ]] || continue
+      pid=${file##*/}; pid=${pid%.json}
+      [[ $pid =~ ^[0-9]+$ && -d /proc/$pid ]] || continue
+      job=$(jq -r --arg id "$id" 'select(.kind == "bg" and .sessionId == $id) | .jobId // empty' "$file" 2>/dev/null || true)
+      [[ -z $job ]] || break
+    done
+    [[ $job =~ ^[0-9a-f]{1,36}$ ]] || exit 1
+    claude stop "$job" >/dev/null 2>&1
     ;;
 
   end)
@@ -483,7 +506,7 @@ case "${1:-list}" in
     live=$(
       for file in "$CLAUDE_DIR"/sessions/*.json; do
         [[ -e $file ]] || continue
-        pid=$(basename "$file" .json)
+        pid=${file##*/}; pid=${pid%.json}
         [[ $pid =~ ^[0-9]+$ && -d /proc/$pid ]] || continue
         jq -c '{ pid, id: .sessionId, kind, cwd: (.cwd // ""), started: ((.startedAt // 0) / 1000 | floor), job: (.jobId // ""), parked: (.parkedJobId // ""), title: (.name // ""), status: (.status // "") }' "$file" 2>/dev/null || true
       done | jq -sc '.'
@@ -601,13 +624,57 @@ case "${1:-list}" in
     # Not one forked from by hand (sessions fork): there both are wanted.
     now=$(date +%s)
     recent=$(find "$CLAUDE_DIR/projects" -maxdepth 2 -name '*.jsonl' -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -n $((MOST * 2)))
+    # What each saved session's file says of it (the session it was forked
+    # from; its id, title and folder), kept from one listing to the next
+    # until the file changes: the list asks every second or so while it is
+    # up, and most of these files are long done with. "-" for nothing.
+    META="${XDG_CACHE_HOME:-$HOME/.cache}/omarchy-setup/sessions-meta.tsv"
+    declare -A had_stamp=() had_parent=() had_info=() parent_of=() info_of=()
+    if [[ -r $META ]]; then
+      while IFS=$'\t' read -r s f p j; do
+        [[ -n $f && -n $j ]] || continue
+        had_stamp[$f]=$s; had_parent[$f]=$p; had_info[$f]=$j
+      done <"$META" || true
+    fi
+    missed=0
+    fresh=""
+    while read -r stamp file; do
+      [[ -n $file ]] || continue
+      if [[ ${had_stamp[$file]:-} == "$stamp" ]]; then
+        parent=${had_parent[$file]}; info=${had_info[$file]}
+      else
+        missed=1
+        parent=""
+        derived=$(grep -a -m 1 '"type":"derived-from"' "$file" || true)
+        [[ -z $derived ]] || parent=$(jq -r '.sessions[]? | select(.via == "fork") | .id' <<<"$derived" 2>/dev/null | head -n 1 || true)
+        [[ $parent =~ ^[0-9a-f-]{36}$ ]] || parent=-
+        id=${file##*/}; id=${id%.jsonl}
+        info=-
+        if [[ $id =~ ^[0-9a-f-]{36}$ ]]; then
+          title=$(grep -a '"type":"ai-title"' "$file" | tail -n 1 | jq -r '.aiTitle // empty' 2>/dev/null || true)
+          if [[ -z $title ]]; then
+            title=$(grep -a '"type":"last-prompt"' "$file" | tail -n 1 | jq -r '.lastPrompt // empty' 2>/dev/null || true)
+          fi
+          if [[ -n $title ]]; then
+            cwd=$(grep -a -m 1 -o '"cwd":"[^"]*"' "$file" || true)
+            cwd=${cwd#\"cwd\":\"}; cwd=${cwd%\"}
+            info=$(jq -nc --arg id "$id" --arg title "${title:0:80}" --arg cwd "${cwd:-$HOME}" '{ id: $id, title: $title, cwd: $cwd }')
+          fi
+        fi
+      fi
+      parent_of[$file]=$parent
+      info_of[$file]=$info
+      fresh+="$stamp"$'\t'"$file"$'\t'"$parent"$'\t'"$info"$'\n'
+    done <<<"$recent"
+    if (( missed )); then
+      mkdir -p "${META%/*}"
+      printf '%s' "$fresh" >"$META.$$" && mv "$META.$$" "$META"
+    fi
     by_hand=$(branched | jq -r 'keys[]')
     superseded=$(
       while read -r stamp file; do
         [[ -n $file ]] || continue
-        derived=$(grep -a -m 1 '"type":"derived-from"' "$file" || true)
-        [[ -n $derived ]] || continue
-        parent=$(jq -r '.sessions[]? | select(.via == "fork") | .id' <<<"$derived" 2>/dev/null | head -n 1 || true)
+        parent=${parent_of[$file]:-}
         [[ $parent =~ ^[0-9a-f-]{36}$ ]] || continue
         [[ $'\n'"$by_hand"$'\n' != *$'\n'"$parent"$'\n'* ]] || continue
         older=$(awk -v parent="/$parent.jsonl" -v stamp="$stamp" 'index($2, parent) && $1 < stamp { print 1; exit }' <<<"$recent")
@@ -624,45 +691,39 @@ case "${1:-list}" in
     awake=$(jq -c --argjson live "$live" 'with_entries(select(.key as $id | any($live[]; .id == $id) | not))' <<<"$resting")
     if [[ $awake != "$(jq -c . <<<"$resting")" ]]; then
       mkdir -p "$STATE_DIR"
-      echo "$awake" >"$ASLEEP.new" && mv "$ASLEEP.new" "$ASLEEP"
+      echo "$awake" >"$ASLEEP.new.$$" && mv "$ASLEEP.new.$$" "$ASLEEP"
       resting=$awake
     fi
     rested=$(jq -r 'keys[]' <<<"$resting")
     closed=$(
       while read -r stamp file; do
         [[ -n $file ]] || continue
-        id=$(basename "$file" .jsonl)
+        id=${file##*/}; id=${id%.jsonl}
         [[ $id =~ ^[0-9a-f-]{36}$ ]] || continue
         among "$held" "$id" && continue
         among "$superseded" "$id" && continue
-        title=$(grep -a '"type":"ai-title"' "$file" | tail -n 1 | jq -r '.aiTitle // empty' 2>/dev/null || true)
-        if [[ -z $title ]]; then
-          title=$(grep -a '"type":"last-prompt"' "$file" | tail -n 1 | jq -r '.lastPrompt // empty' 2>/dev/null || true)
-        fi
-        [[ -n $title ]] || continue
-        cwd=$(grep -a -m 1 -o '"cwd":"[^"]*"' "$file" | head -n 1 | sed 's/^"cwd":"//; s/"$//' || true)
+        info=${info_of[$file]:-}
+        [[ -n $info && $info != - ]] || continue
         # One still running in the background, its window gone: it is listed
         # as alive, with what it last said, and going to it opens a window.
         if among "$behind" "$id"; then
-          shown=$title
           words
-          jq -nc --arg id "$id" --arg title "${shown:0:80}" --arg cwd "${cwd:-$HOME}" --arg last "${last:0:600}" --arg reply "${reply:0:4000}" --arg stale "$stale" \
+          jq -nc --argjson base "$info" --arg last "${last:0:600}" --arg reply "${reply:0:4000}" --arg stale "$stale" \
             --arg status "$(jq -r --arg id "$id" 'first(.[] | select(.kind == "bg" and .id == $id) | .status) // ""' <<<"$live")" \
-            '{ id: $id, alive: true, tmux: "", pane: "", status: $status, title: $title, cwd: $cwd, ago: 0, last: $last, reply: $reply, stale: ($stale == "1") }'
+            '$base + { alive: true, tmux: "", pane: "", status: $status, ago: 0, last: $last, reply: $reply, stale: ($stale == "1") }'
           continue
         fi
         # One put to rest for want of memory is listed as it was, with what
         # it last said: saying something to it starts it again.
         if among "$rested" "$id"; then
-          shown=$title
           words
-          jq -nc --arg id "$id" --arg title "${shown:0:80}" --arg cwd "${cwd:-$HOME}" --arg last "${last:0:600}" --arg reply "${reply:0:4000}" --arg stale "$stale" \
-            '{ id: $id, asleep: true, title: $title, cwd: $cwd, ago: 0, last: $last, reply: $reply, stale: ($stale == "1") }'
+          jq -nc --argjson base "$info" --arg last "${last:0:600}" --arg reply "${reply:0:4000}" --arg stale "$stale" \
+            '$base + { asleep: true, ago: 0, last: $last, reply: $reply, stale: ($stale == "1") }'
           continue
         fi
-        jq -nc --arg id "$id" --arg title "${title:0:80}" --arg cwd "${cwd:-$HOME}" --argjson ago "$((now - ${stamp%.*}))" \
-          '{ id: $id, title: $title, cwd: $cwd, ago: $ago }'
-      done <<<"$recent" | head -n "$MOST" | jq -sc '.'
+        # The rest as they were kept, how long ago worked out below.
+        printf '{"at":%s,%s\n' "${stamp%.*}" "${info:1}"
+      done <<<"$recent" | head -n "$MOST" | jq -sc --argjson now "$now" 'map(if has("at") then .ago = ($now - .at) | del(.at) else . end)'
     )
 
     # The sessions on my other machines, as far last saw them: looked at

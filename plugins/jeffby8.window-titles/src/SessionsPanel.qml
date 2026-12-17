@@ -1046,8 +1046,8 @@ PanelWindow {
         height: panel.rowHeight
         visible: panel.at >= 0
         color: Util.alpha(panel.tint, 0.22)
-        Behavior on y { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
-        Behavior on color { ColorAnimation { duration: 110 } }
+        Behavior on y { NumberAnimation { duration: Style.duration(110); easing.type: Easing.OutCubic } }
+        Behavior on color { ColorAnimation { duration: Style.duration(110) } }
       }
 
       delegate: Rectangle {
@@ -1459,8 +1459,8 @@ PanelWindow {
           transform: Translate { id: wordsRise }
           ParallelAnimation {
             id: arrived
-            NumberAnimation { target: words; property: "opacity"; from: 0.25; to: 1; duration: 140; easing.type: Easing.OutQuad }
-            NumberAnimation { target: wordsRise; property: "y"; from: Style.space(6); to: 0; duration: 140; easing.type: Easing.OutCubic }
+            NumberAnimation { target: words; property: "opacity"; from: 0.25; to: 1; duration: Style.duration(140); easing.type: Easing.OutQuad }
+            NumberAnimation { target: wordsRise; property: "y"; from: Style.space(6); to: 0; duration: Style.duration(140); easing.type: Easing.OutCubic }
           }
 
           // What was asked: to the right, as one's own side of a chat is, no
@@ -1670,9 +1670,9 @@ PanelWindow {
         }
         ParallelAnimation {
           id: sentNow
-          NumberAnimation { target: sentLight; property: "opacity"; from: 0.35; to: 0; duration: 380; easing.type: Easing.OutQuad }
-          NumberAnimation { target: saidRise; property: "y"; from: Style.space(18); to: 0; duration: 220; easing.type: Easing.OutCubic }
-          NumberAnimation { target: saidCard; property: "opacity"; from: 0; to: 1; duration: 220 }
+          NumberAnimation { target: sentLight; property: "opacity"; from: 0.35; to: 0; duration: Style.duration(380); easing.type: Easing.OutQuad }
+          NumberAnimation { target: saidRise; property: "y"; from: Style.space(18); to: 0; duration: Style.duration(220); easing.type: Easing.OutCubic }
+          NumberAnimation { target: saidCard; property: "opacity"; from: 0; to: 1; duration: Style.duration(220) }
         }
 
         Text {

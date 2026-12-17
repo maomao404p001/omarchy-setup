@@ -15,7 +15,9 @@ PanelWindow {
   property string address: ""
 
   readonly property var info: service && service.windows[address] ? service.windows[address] : null
-  // The screen the window's middle is on.
+  // The screen of the window's workspace, when the window's middle is on it.
+  // A window scrolled off its screen has no label, rather than one on the
+  // screen beside, over another workspace's windows.
   readonly property var home: {
     if (!info) return null
     var centerX = info.x + info.width / 2
@@ -23,6 +25,7 @@ PanelWindow {
     var screens = Quickshell.screens
     for (var i = 0; i < screens.length; i++) {
       var candidate = screens[i]
+      if (info.monitor !== "" && candidate.name !== info.monitor) continue
       if (centerX >= candidate.x && centerX < candidate.x + candidate.width
           && centerY >= candidate.y && centerY < candidate.y + candidate.height) return candidate
     }
