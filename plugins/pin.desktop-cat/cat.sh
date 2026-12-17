@@ -6,8 +6,8 @@
 #                                     the screensaver's theme; auto follows the holidays by date
 #   cat.sh rest <off|30|60|120|180>   the screen-time break reminder (the giant cat), in minutes;
 #                                     2 hours unless set
-# Prints "on" or "off", the coat and the reminder ("on calico rest-120", "on calico rest-off")
-# after every action.
+# Prints "on" or "off", the coat, the reminder, the theme and how full / happy it is
+# ("on calico rest-120 theme-auto stats-70-60"; stats-x-x when it is hidden) after every action.
 # Both are kept in ~/.config/omarchy/cat.json, which the cats read live.
 QML="$HOME/.local/share/desktop-cat/shell.qml"
 running() { pgrep -f -- "--path $QML" >/dev/null; }
@@ -58,4 +58,6 @@ case "${1:-status}" in
   saver)  quickshell -p "$HOME/.local/share/cat-screensaver/shell.qml" ipc call catsaver start >/dev/null 2>&1 ;;
   *) echo "usage: cat.sh status|show|hide|summon|trip|sleep|pet|feed|saver|coat <name>|rest <off|30|60|120|180>|theme <name>" >&2; exit 2 ;;
 esac
-echo "$(running && echo on || echo off) $(coat) rest-$(rest) theme-$(theme)"
+# how full and how happy it is (0-100), from the running cat
+stats() { local s; s=$(running && quickshell -p "$QML" ipc call cat stats 2>/dev/null); [[ $s =~ ^[0-9]+\ [0-9]+$ ]] && echo "${s// /-}" || echo x-x; }
+echo "$(running && echo on || echo off) $(coat) rest-$(rest) theme-$(theme) stats-$(stats)"

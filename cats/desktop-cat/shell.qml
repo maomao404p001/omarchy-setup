@@ -3,6 +3,9 @@ import QtQuick.Window
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Io
+import Quickshell.Hyprland
+import Quickshell.Services.Mpris
+import Quickshell.Services.UPower
 
 // Pixel-art desktop cat (art: MrMask, see CREDITS.txt).
 //   hover      : it stops and looks at you
@@ -17,6 +20,11 @@ import Quickshell.Io
 // round is too many, and it swells up giant for a while with a note to take a break.
 // Break reminder: after 2 hours of screen time ("restMinutes" in cat.json; five minutes
 // away resets it) it grows giant and plays with its toy mouse until clicked.
+// It has a life of its own: sleepy at night and lively in the morning; asleep when you are
+// away and glad when you are back; it hunts the pointer when you swing it about; climbs onto
+// window tops and walks along them; gets hungry (asks for a fish in a thought bubble) and has
+// a mood, kept in ~/.local/state/desktop-cat.json; pricks its ears at notifications, sways to
+// music, and is worn out when the battery is low.
 // Settings, read live: ~/.config/omarchy/cat.json (coat, restReminder, restMinutes), set by
 // the bar's cat card (plugins/pin.desktop-cat).
 // Call it to the mouse pointer:  qs -p ~/.local/share/desktop-cat/shell.qml ipc call cat summon
@@ -187,12 +195,15 @@ ShellRoot {
         case "annoyed":  modeTicks = rand(14, 22); break    // trot away ~2 s
         case "stand":    modeTicks = rand(6, 20); break
         case "sit":      modeTicks = rand(48, 140); break
-        case "sleep":    modeTicks = rand(200, 400); break  // 25 – 50 s
+        case "sleep":    modeTicks = Math.round(rand(200, 400) * (night || tired ? 2 : 1)); break  // 25 – 50 s, longer at night
+        case "stalk":    modeTicks = rand(7, 11); break      // crouched, rear wiggling, about 1 s
+        case "pounce":   modeTicks = 5; hop.restart(); break
         case "happy":    modeTicks = 18; break
         case "startled": modeTicks = 7; break
         case "land":     modeTicks = 5; break
         case "eat":      modeTicks = 30; break               // about 4 s, three bites
         case "toy":      modeTicks = 100; break              // kept up while the reminder is on
+        case "jump":     modeTicks = 0; break               // driven by jumpAnim
         default:         modeTicks = 0                      // held / fall: driven by the mouse
         }
         walkGoal = NaN
@@ -208,6 +219,7 @@ ShellRoot {
 
     // pick a spot on another monitor and walk there (no time limit)
     function planTrip() {
+        if (perch) return
         const s = Quickshell.screens
         if (s.length < 2) return
         const here = screenAt(gx + catW / 2)
@@ -228,7 +240,8 @@ ShellRoot {
         if (!t) return
         if (!placed) tick()
         if (dragging) return                                // it is in your hand already
-        if (mode === "fall") { pendingSummonX = cx; return } // land first, then come
+        if (mode === "fall" || mode === "jump") { pendingSummonX = cx; return } // land first, then come
+        if (perch) { pendingSummonX = cx; leavePerch(); return }          // jump down first
         // stop beside the pointer on the side the cat is coming from, not under it
         const fromLeft = gx + catW / 2 < cx
         let goal = fromLeft ? cx - catW - 30 : cx + 30
@@ -236,14 +249,15 @@ ShellRoot {
         summonX = cx
         if (Math.abs(goal - gx) < 16) {                     // already here: just look up
             dir = cx > gx + catW / 2 ? 1 : -1
-            setMode("sit")
+            if (greeting) { greeting = false; setMode("happy"); spawnHeart(0); spawnHeart(250); hop.restart() }
+            else setMode("sit")
             return
         }
         setMode("walk")
         walkGoal = goal
         dir = goal > gx ? 1 : -1
         modeTicks = 0
-        afterWalk = "sit"
+        afterWalk = greeting ? "happy" : "sit"
         summoned = true
     }
     property real pendingSummonX: NaN
@@ -256,10 +270,12 @@ ShellRoot {
 
     function finishWalk() {
         speed = 0
+        if (afterWalk === "jumpup") { afterWalk = ""; startJump(); return }
         if (summoned) {
             summoned = false
             pendingTurn = false
             if (!isNaN(summonX)) dir = summonX > gx + catW / 2 ? 1 : -1   // looking at you
+            if (greeting) { greeting = false; spawnHeart(0); spawnHeart(250); changeMood(2) }
         }
         if (afterWalk !== "") { const n = afterWalk; setMode(n); return }
         if (pendingTurn) { setMode("stand"); return }
@@ -278,18 +294,25 @@ ShellRoot {
             stopWalking(""); break
         case "stand":
             if (pendingTurn) { pendingTurn = false; dir = -dir; setMode("walk") }
-            else if (attended()) setMode("sit")
-            else if (r < 0.65) setMode("walk")
+            else if (attended() || away) setMode("sit")
+            else if (r < Math.min(0.85, 0.65 * energy)) setMode("walk")
             else setMode("sit")
             break
-        case "sit":
+        case "sit": {
             if (attended()) { setMode("sit"); break }
-            if (r < 0.55) { if (Math.random() < 0.4) dir = -dir; setMode("walk") }
-            else if (r < 0.73) setMode("sleep")
+            if (away) { setMode("sleep"); break }           // nobody here: nap
+            if (!perch && Math.random() < 0.14 * energy && climb()) break   // up onto a window
+            const walk = Math.min(0.8, 0.55 * energy)      // livelier in the morning, lazy at night
+            const nap = musicOn ? 0.03 : Math.min(0.6, 0.18 / energy)
+            if (r < walk) { if (Math.random() < 0.4) dir = -dir; setMode("walk") }
+            else if (r < walk + nap) setMode("sleep")
             else setMode("sit")
             break
+        }
         case "sleep":
-            setMode("sit"); break
+            setMode(away ? "sleep" : "sit"); break
+        case "pounce":
+            changeMood(3); setMode("happy"); if (Math.random() < 0.5) spawnHeart(0); break
         default:
             setMode("sit")
         }
@@ -306,6 +329,9 @@ ShellRoot {
         case "sit":
         case "happy":   return "sit" + tailFrame(tailStep)
         case "eat":     return "eat" + (Math.floor(frame / 2) % 2)
+        case "stalk":   return "walk0"
+        case "pounce":  return "walk3"
+        case "jump":    return "walk3"
         case "toy":
             switch (toyPhase) {
             case "crouch": return "walk0"
@@ -338,12 +364,17 @@ ShellRoot {
         const trip = !isNaN(walkGoal)
         // start slowing early enough to stop at the goal (braking covers about speed / 7)
         if (trip && !walkEnding && Math.abs(walkGoal - xf) < Math.max(12, speed / 7)) { walkEnding = true; walkGoal = NaN }
-        const target = walkEnding ? 0 : (summoned ? runSpeed : (mode === "annoyed" ? trotSpeed : (trip ? tripSpeed : walkSpeed)))
+        const target = walkEnding ? 0 : (summoned ? runSpeed : (mode === "annoyed" ? trotSpeed : (trip ? tripSpeed : walkSpeed * pace)))
         const k = walkEnding ? 7 : 2.5
         speed += (target - speed) * Math.min(1, dt * k)
 
-        const edgeDist = dir > 0 ? maxX - xf : xf - minX
-        if (!walkEnding && edgeDist < 30) { walkEnding = true; pendingTurn = true }
+        const lo = perch ? perch.x1 : minX, hi = perch ? perch.x2 - catW : maxX
+        const edgeDist = dir > 0 ? hi - xf : xf - lo
+        if (!walkEnding && edgeDist < 30) {
+            // at the end of a window: sometimes it hops down, otherwise turns round
+            if (perch && !summoned && Math.random() < 0.45) { leavePerch(); return }
+            walkEnding = true; pendingTurn = true
+        }
 
         const step = Math.min(speed * dt, Math.max(0, edgeDist))
         xf += dir * step
@@ -369,22 +400,24 @@ ShellRoot {
         if (dragging && carrying && Date.now() - lastDragMs > 6000) { dbg("carry timeout"); drop() }
         if (mode === "held" && !dragging) drop()
         if (mode === "held") return
-        if (mode === "fall") return
+        if (mode === "fall" || mode === "jump") return
 
         if (gx > maxX || gx < minX) { gx = clamp(gx, minX, maxX); xf = gx }
-        elev = 0
+        elev = perch ? perch.elev : 0
 
         if (mode === "sit" && Math.random() < 0.4) tailStep++
-        if (mode === "happy") tailStep++
+        if (mode === "happy" || (dancing && frame % 2 === 0)) tailStep++
         if (mode === "sit" && !attended() && Math.random() < 0.006) dir = -dir
-        if (mode === "sleep" && frame % 20 === 10) spawnZ()
+        if (mode === "sleep" && frame % 20 === 10 && !away) spawnZ()   // nobody there to see: no Zzz all night
+        if (mode === "stalk" && modeTicks === 1) { if (jumpTo) leap(); else runAtPointer(); return }
         if (mode === "toy") { modeTicks = 100; tailStep++; if (dir !== toyFacing) dir = toyFacing }
         if (mode === "eat") {
             if (modeTicks === 20) fishStage = 1
             if (modeTicks === 10) fishStage = 2
             if (modeTicks === 1) {                          // done: licks its lips, purrs
                 fishGone.interval = 1500; fishGone.restart()
-                if (feedCount >= feedsPerRound) { overfed(); return }
+                if (feedCount >= feedsPerRound) { full = 100; overfed(); return }
+                full = Math.min(100, full + 22); changeMood(6); bubble = ""
                 setMode("happy"); spawnHeart(0); spawnHeart(250); hop.restart()
                 return
             }
@@ -405,7 +438,9 @@ ShellRoot {
         hovered = h
         if (h) lastPointerMs = Date.now()
         if (h && !dragging && !fishOut && !stuffed) {
-            faceTowards(lastWX)
+            if (mood < 25) { const c = gx + catW / 2; dir = lastWX > c ? -1 : 1 }   // sulking: turns its back
+            else faceTowards(lastWX)
+            if (mood >= 75 && Math.random() < 0.4) spawnHeart(150)                  // adores you
             if (mode === "walk") stopWalking("sit")
             else if (mode === "stand") setMode("sit")
         }
@@ -432,8 +467,18 @@ ShellRoot {
             spawnMark("sprites/anger.png", 5, 5)
             squish.restart()
             setMode("annoyed")
+            changeMood(-8)
             return
         }
+        // sulking, it shrugs off the first strokes
+        if (mood < 25 && petCount <= 2) {
+            dir = wx > gx + catW / 2 ? -1 : 1
+            spawnMark("sprites/anger.png", 5, 5)
+            squish.restart()
+            changeMood(3)
+            return
+        }
+        changeMood(4)
         faceTowards(wx)
         setMode("happy")
         if (petCount % 3 === 0) hop.restart()
@@ -462,6 +507,7 @@ ShellRoot {
     }
 
     function startDrag() {
+        perch = null
         if (fishOut && fishDown) { fishGone.interval = 4000; fishGone.restart() }
         dragging = true
         carrying = false
@@ -530,11 +576,13 @@ ShellRoot {
         xf = gx
         // can't hang higher than the screen it ends up on
         elev = Math.min(elev, maxElevFor(screenAt(gx + catW / 2)))
-        if (elev < 2) { land(); return }
+        perch = platformBelow()                             // lands on a window top, if one is under it
+        const floorAt = perch ? perch.elev : 0
+        if (elev - floorAt < 2) { land(); return }
         setMode("fall")
         fallAnim.from = elev
-        fallAnim.to = 0
-        fallAnim.duration = Math.max(120, Math.round(Math.sqrt(elev) * 22))
+        fallAnim.to = floorAt
+        fallAnim.duration = Math.max(120, Math.round(Math.sqrt(elev - floorAt) * 22))
         fallAnim.restart()
     }
 
@@ -542,7 +590,7 @@ ShellRoot {
     Timer { id: justDroppedTimer; interval: 1500; onTriggered: root.justDropped = false }
 
     function land() {
-        elev = 0
+        elev = perch ? perch.elev : 0
         xf = gx
         setMode("land")
         landSquash.restart()
@@ -624,12 +672,360 @@ ShellRoot {
     }
     NumberAnimation {
         id: fishFall
-        target: root; property: "fishElev"; to: 0
+        target: root; property: "fishElev"; to: root.perch ? root.perch.elev : 0
         duration: 900; easing.type: Easing.OutBounce
         onFinished: root.fishLanded()
     }
     // a fish nobody ate goes away after a while; the bones too, soon after the meal
     Timer { id: fishGone; interval: 20000; onTriggered: root.clearFish() }
+
+    // ---------------- walking on windows ----------------
+    // The top edges of the windows on each screen's workspace are ledges. Now and then
+    // the cat walks under one, crouches and leaps up, strolls along it, naps on it, and
+    // at the end hops down. Dropped from your hand over a window, it lands on top.
+    // Only windows with room above them for the cat (not right under the bar) count.
+    // A ledge that moves carries the cat; one that goes (closed, moved away, another
+    // workspace) drops it to the floor. Windows come from hyprctl, refreshed on
+    // Hyprland's window events and every second.
+    property var platforms: []                          // [{ addr, x1, x2, elev }]
+    property var perch: null                            // the ledge it is on, or null: the floor
+    property var jumpTo: null                           // the ledge it is about to leap onto
+    Process {
+        id: windowsProc
+        command: ["bash", "-c", "hyprctl -j monitors; echo @@; hyprctl -j clients"]
+        stdout: StdioCollector { onStreamFinished: root.readWindows(text) }
+    }
+    function refreshWindows() { if (!windowsProc.running) windowsProc.running = true }
+    // events cover opening, closing, moving and workspaces; polling only catches what has
+    // no event (a floating window dragged, a resize): every second while on a ledge, else every 5 s
+    Timer { interval: root.perch ? 1000 : 5000; repeat: true; triggeredOnStart: true; running: root.placed && !root.stuffed && !root.away; onTriggered: root.refreshWindows() }
+    Timer { id: refreshSoon; interval: 120; onTriggered: root.refreshWindows() }
+    Connections {
+        target: Hyprland
+        function onRawEvent(ev) {
+            if (["openwindow", "closewindow", "movewindow", "movewindowv2", "workspace", "workspacev2",
+                 "changefloatingmode", "fullscreen", "activespecial", "focusedmon"].indexOf(ev.name) >= 0)
+                refreshSoon.restart()
+        }
+    }
+    function readWindows(text) {
+        const parts = text.split("@@")
+        let mons, wins
+        try { mons = JSON.parse(parts[0]); wins = JSON.parse(parts[1]) } catch (e) { return }
+        const shown = {}
+        for (const m of mons) {
+            shown[m.activeWorkspace.id] = m
+            if (m.specialWorkspace && m.specialWorkspace.id) shown[m.specialWorkspace.id] = m
+        }
+        const list = []
+        for (const w of wins) {
+            const m = shown[w.workspace.id]
+            if (!m || !w.mapped || w.hidden || w.fullscreen) continue
+            const x1 = w.at[0], x2 = w.at[0] + w.size[0], top = w.at[1]
+            if (x2 - x1 < catW + 40) continue                           // too narrow to walk on
+            if (top - catH * 0.85 < m.y + (m.reserved ? m.reserved[1] : 0)) continue   // no room above
+            const e = m.y + m.height - floorMargin - top
+            if (e < catH * 0.6) continue                                // hardly off the floor
+            list.push({ addr: w.address, x1: x1, x2: x2, elev: e })
+        }
+        platforms = list
+        if (!perch) return
+        const p = list.find(q => q.addr === perch.addr)
+        const c = gx + catW / 2
+        if (!p || c < p.x1 || c > p.x2) { leavePerch(); return }
+        perch = p
+        if (!dragging && mode !== "fall" && mode !== "jump") elev = p.elev    // the window moved: ride along
+    }
+    // the highest ledge below the cat's feet, under its middle
+    function platformBelow() {
+        const c = gx + catW / 2
+        let best = null
+        for (const p of platforms)
+            if (c > p.x1 + 8 && c < p.x2 - 8 && p.elev <= elev + 2 && (!best || p.elev > best.elev)) best = p
+        return best
+    }
+    function leavePerch() {
+        perch = null
+        if (mode === "held" || dragging) return
+        if (elev < 2) {
+            elev = 0
+            if (!isNaN(pendingSummonX)) { const cx = pendingSummonX; pendingSummonX = NaN; Qt.callLater(function() { root.summonTo(cx) }) }
+            return
+        }
+        setMode("fall")
+        fallAnim.from = elev
+        fallAnim.to = 0
+        fallAnim.duration = Math.max(120, Math.round(Math.sqrt(elev) * 22))
+        fallAnim.restart()
+    }
+    // pick a ledge on this screen, walk under it, then crouch and leap
+    function climb() {
+        const t = screenAt(gx + catW / 2)
+        if (!t) return false
+        const ok = platforms.filter(p => (p.x1 + p.x2) / 2 >= t.x && (p.x1 + p.x2) / 2 < t.x + t.width)
+        if (ok.length === 0) return false
+        const p = ok[rand(0, ok.length - 1)]
+        const goal = clamp(gx, p.x1 + 10, p.x2 - catW - 10)
+        jumpTo = p
+        if (Math.abs(goal - gx) < 20) { startJump(); return true }
+        setMode("walk")
+        walkGoal = goal
+        dir = goal > gx ? 1 : -1
+        modeTicks = 0
+        afterWalk = "jumpup"
+        return true
+    }
+    function startJump() {
+        if (!jumpTo) { setMode("sit"); return }
+        setMode("stalk")                                    // crouch first; tick() calls leap()
+        modeTicks = 5
+    }
+    function leap() {
+        const want = jumpTo
+        jumpTo = null
+        const p = want ? platforms.find(q => q.addr === want.addr) : null
+        const c = gx + catW / 2
+        if (!p || c < p.x1 || c > p.x2) { setMode("sit"); return }   // gone meanwhile
+        perch = p
+        setMode("jump")
+        jumpUp.to = p.elev + 10 * px
+        jumpUp.duration = Math.round(220 + Math.sqrt(p.elev) * 14)
+        jumpSettle.to = p.elev
+        jumpAnim.restart()
+    }
+    SequentialAnimation {
+        id: jumpAnim
+        NumberAnimation { id: jumpUp; target: root; property: "elev"; easing.type: Easing.OutQuad }
+        NumberAnimation { id: jumpSettle; target: root; property: "elev"; duration: 140; easing.type: Easing.InQuad }
+        ScriptAction { script: if (root.mode === "jump") root.land() }
+    }
+
+    // ---------------- hunger and mood ----------------
+    // full (0 - 100) drops about a point every 3 minutes; a fish fills it by 22. Below
+    // 30 the cat is hungry: every few minutes it comes over to the pointer with a fish
+    // in a thought bubble. mood (0 - 100) rises with petting, food, play and greetings,
+    // and sinks when it is pestered, hungry, or left alone for long. A happy cat
+    // (75+) sends hearts when you come near and hunts more; a sulking one (under 25)
+    // turns its back and shrugs off the first strokes. Both are kept across restarts
+    // in ~/.local/state/desktop-cat.json; time spent off decays them at half rate.
+    property real full: 70
+    property real mood: 60
+    property real lastFussMs: Date.now()                // last time you did something with it
+    property real lastBegMs: 0
+    property string bubble: ""                          // thought bubble: "", "fish" or "battery"
+    readonly property bool hungry: full < 30
+    function changeMood(d) { mood = clamp(mood + d, 0, 100); if (d > 0) lastFussMs = Date.now() }
+    Timer { id: bubbleOff; interval: 6000; onTriggered: root.bubble = "" }
+    function think(what) { bubble = what; bubbleOff.restart() }
+
+    FileView {
+        id: stateFile
+        path: Quickshell.env("HOME") + "/.local/state/desktop-cat.json"
+        blockLoading: true
+        printErrors: false
+        onLoaded: {
+            try {
+                const j = JSON.parse(text())
+                const off = Math.max(0, (Date.now() - Number(j.savedAt || Date.now())) / 60000)   // minutes
+                root.full = root.clamp(Number(j.full) - off / 6, 0, 100)
+                root.mood = root.clamp(Number(j.mood) - off / 20, 10, 100)
+            } catch (e) {}
+        }
+    }
+    function saveState() {
+        stateFile.setText(JSON.stringify({ full: Math.round(full), mood: Math.round(mood), savedAt: Date.now() }) + "\n")
+    }
+    Timer {                                             // once a minute: hunger, mood, begging, saving
+        interval: 60000; running: true; repeat: true
+        onTriggered: {
+            if (!root.away) root.full = Math.max(0, root.full - 0.33)
+            const lonely = Date.now() - root.lastFussMs > 20 * 60000
+            if (root.hungry || lonely) root.mood = Math.max(0, root.mood - 0.2)
+            root.saveState()
+            root.maybeBeg()
+        }
+    }
+    function maybeBeg() {
+        if (!hungry || away || !canAct() || perch || Date.now() - lastBegMs < 3 * 60000) return
+        lastBegMs = Date.now()
+        think("fish")
+        cursorProc.running = true                       // goes over to the pointer and asks
+    }
+    Component.onDestruction: saveState()
+
+    // ---------------- the rest of the computer ----------------
+    // A notification pops up: its ears prick ("!"), and a dozing cat sometimes wakes.
+    // Music playing (any MPRIS player): it sways to it, tail going, little notes
+    // floating up, and is too taken with it to doze off. On battery below 20%: it
+    // drags itself about and naps a lot, now and then dreaming of a charger.
+    Process {
+        id: notifyWatch
+        running: true
+        command: ["dbus-monitor", "--session", "type='method_call',interface='org.freedesktop.Notifications',member='Notify'"]
+        stdout: SplitParser { onRead: line => { if (line.indexOf("member=Notify") >= 0) root.notified() } }
+        onExited: notifyRetry.restart()                 // the session bus went away: try again later
+    }
+    Timer { id: notifyRetry; interval: 30000; onTriggered: notifyWatch.running = true }
+    property real lastNotifyMs: 0
+    function notified() {
+        const now = Date.now()
+        if (now - lastNotifyMs < 2500 || !canAct()) return
+        lastNotifyMs = now
+        if (mode === "sleep") {
+            if (Math.random() < 0.35) { setMode("startled"); hop.restart(); spawnMark("sprites/bang.png", 4, 9) }
+            return
+        }
+        spawnMark("sprites/bang.png", 4, 9)
+        squish.restart()
+    }
+
+    property bool musicTest: false                      // ipc call cat music true: pretend (for testing)
+    readonly property bool musicOn: {
+        if (musicTest) return true
+        const ps = Mpris.players.values
+        for (let i = 0; i < ps.length; i++) if (ps[i].playbackState === MprisPlaybackState.Playing) return true
+        return false
+    }
+    readonly property bool dancing: musicOn && (mode === "sit" || mode === "stand" || mode === "happy")
+    // Grooving: the body leans side to side with its feet planted (a shear, not a
+    // rocking tilt) and dips a little on each beat, about 110 beats a minute. It grooves
+    // in bouts of a few seconds, then just listens for a while, so it looks taken
+    // with the music rather than wound up.
+    property real danceT: 0                             // 0..1 = two beats (left, right)
+    NumberAnimation on danceT {
+        running: root.dancing
+        from: 0; to: 1; duration: 1090; loops: Animation.Infinite
+    }
+    property bool grooving: false
+    property real danceAmp: dancing && grooving ? 1 : 0
+    Behavior on danceAmp { NumberAnimation { duration: 450; easing.type: Easing.InOutSine } }
+    Timer {                                             // bouts: groove 4 - 9 s, listen 3 - 7 s
+        interval: root.grooving ? 4000 + Math.random() * 5000 : 3000 + Math.random() * 4000
+        running: root.dancing
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: root.grooving = !root.grooving
+    }
+    readonly property real danceLean: danceAmp * 0.045 * Math.sin(danceT * 2 * Math.PI)
+    readonly property real danceBob: 1 - danceAmp * 0.03 * Math.pow(Math.abs(Math.sin(danceT * 2 * Math.PI)), 3)
+    Timer {
+        interval: 2600; repeat: true; running: root.dancing && root.grooving
+        onTriggered: root.spawnParticle(Math.random() < 0.5 ? "sprites/note.png" : "sprites/note2.png", 5 * root.hpx, 7 * root.hpx,
+                                        root.localToGX(root.rand(32, 42)), root.rand(0, 6) * root.px, root.rand(-20, 20), 0, 70)
+    }
+
+    readonly property real batteryPct: {
+        const d = UPower.displayDevice
+        if (!d || !d.ready) return 1
+        return d.percentage > 1 ? d.percentage / 100 : d.percentage
+    }
+    property bool lowBattery: UPower.onBattery && batteryPct < 0.2
+    onLowBatteryChanged: { tired = lowBattery; if (lowBattery) tiredSigh() }
+    Timer { interval: 10 * 60000; repeat: true; running: root.tired; onTriggered: root.tiredSigh() }
+    function tiredSigh() {
+        if (!canAct()) return
+        think("battery")
+        if (moving) stopWalking("sleep")
+        else if (mode !== "sleep") setMode("sleep")
+    }
+
+    // ---------------- daily rhythm ----------------
+    // Lazy at night (23:00 - 6:00: naps more and longer, ambles), lively in the morning
+    // (7:00 - 10:00). Away from the computer (five minutes without input) it falls
+    // asleep; when you come back it wakes, runs over to the pointer and is glad to see you.
+    property int clockHour: new Date().getHours()
+    readonly property bool night: clockHour >= 23 || clockHour < 6
+    readonly property bool morning: clockHour >= 7 && clockHour < 10
+    property bool tired: false                          // battery low (see the computer section)
+    readonly property real energy: tired ? 0.4 : (night ? 0.55 : (morning ? 1.35 : 1))
+    readonly property real pace: energy < 1 ? 0.7 : (energy > 1 ? 1.15 : 1)
+    readonly property bool away: awayMonitor.isIdle
+    property bool greeting: false                       // running over to say hello
+    Timer { interval: 60000; running: true; repeat: true; onTriggered: root.clockHour = new Date().getHours() }
+
+    function canAct() {                                 // free to do something of its own
+        return placed && !dragging && !stuffed && ["held", "fall", "eat", "toy", "land", "jump"].indexOf(mode) < 0 && !fishOut
+    }
+    function goneAway() {
+        if (!canAct()) return
+        if (moving) stopWalking("sleep")
+        else if (mode !== "sleep") setMode("sleep")
+    }
+    function welcomeBack() {
+        if (!canAct()) return
+        if (mode === "sleep") { setMode("startled"); hop.restart(); spawnMark("sprites/bang.png", 4, 9) }
+        greetTimer.restart()
+    }
+    Timer {
+        id: greetTimer
+        interval: 900
+        onTriggered: { if (!root.canAct()) return; root.greeting = true; cursorProc.running = true }
+    }
+
+    // ---------------- chasing the pointer ----------------
+    // Swing the pointer about quickly and now and then the cat takes it for prey:
+    // it turns to it, crouches with its rear wiggling, then dashes over and pounces.
+    // The pointer is sampled with hyprctl once a second, five times a second only
+    // while it is moving, and not at all while the cat sleeps or you are away.
+    property var ptrSamples: []
+    property real ptrX: NaN
+    property real ptrY: NaN
+    property real lastHuntMs: 0
+    Process {
+        id: cursorPoll
+        command: ["hyprctl", "cursorpos", "-j"]
+        stdout: StdioCollector {
+            onStreamFinished: { try { const p = JSON.parse(text); root.pointerSample(p.x, p.y) } catch (e) {} }
+        }
+    }
+    property bool ptrBusy: false                        // the pointer moved in the last 3 s
+    Timer { id: ptrCalm; interval: 3000; onTriggered: root.ptrBusy = false }
+    Timer {
+        interval: root.ptrBusy ? 200 : 1000
+        repeat: true
+        running: root.placed && !root.away && root.mode !== "sleep" && !root.dragging && !root.stuffed
+        onTriggered: if (!cursorPoll.running) cursorPoll.running = true
+    }
+    function pointerSample(x, y) {
+        const now = Date.now()
+        const s = ptrSamples.filter(q => now - q.t < 1500)
+        if (!isNaN(ptrX) && Math.abs(x - ptrX) + Math.abs(y - ptrY) > 40) { ptrBusy = true; ptrCalm.restart() }
+        s.push({ t: now, x: x, y: y })
+        ptrSamples = s
+        ptrX = x
+        ptrY = y
+        if (s.length < 4 || now - lastHuntMs < 15000 || !canAct() || perch || mode === "stalk" || mode === "pounce" || summoned) return
+        let path = 0
+        for (let i = 1; i < s.length; i++) path += Math.hypot(s[i].x - s[i - 1].x, s[i].y - s[i - 1].y)
+        if (path < 1800) return                         // a good swing for a second and a half
+        lastHuntMs = now
+        if (Math.random() > 0.7 * Math.min(1.2, energy) * (mood >= 75 ? 1.3 : (mood < 25 ? 0.4 : 1))) return   // not always in the mood
+        ptrSamples = []
+        dir = x > gx + catW / 2 ? 1 : -1
+        setMode("stalk")
+    }
+    function runAtPointer() {
+        const t = screenAt(ptrX)
+        if (isNaN(ptrX) || !t) { setMode("sit"); return }
+        const goal = clamp(Math.round(ptrX - catW / 2), Math.max(minX, t.x), Math.min(maxX, t.x + t.width - catW))
+        summonX = ptrX
+        if (Math.abs(goal - gx) < 16) { setMode("pounce"); return }
+        setMode("walk")
+        walkGoal = goal
+        dir = goal > gx ? 1 : -1
+        modeTicks = 0
+        afterWalk = "pounce"
+        summoned = true                                 // run, not walk
+    }
+
+    property real stalkWiggle: 0
+    SequentialAnimation on stalkWiggle {
+        running: root.mode === "stalk"
+        loops: Animation.Infinite
+        NumberAnimation { to: 3; duration: 90 }
+        NumberAnimation { to: -3; duration: 180 }
+        NumberAnimation { to: 0; duration: 90 }
+    }
 
     // ---------------- break reminder ----------------
     // Screen time is counted while you use the computer; five minutes away from it
@@ -645,7 +1041,10 @@ ShellRoot {
         id: awayMonitor
         timeout: 300
         respectInhibitors: false                        // a video playing is still screen time
-        onIsIdleChanged: if (isIdle) root.screenSecs = 0
+        onIsIdleChanged: {
+            if (isIdle) { root.screenSecs = 0; root.goneAway() }
+            else root.welcomeBack()
+        }
     }
     Timer {
         interval: 60000; running: true; repeat: true
@@ -658,6 +1057,7 @@ ShellRoot {
     function remindRest() {
         if (!placed || bigReason !== "" || dragging || mode === "held" || mode === "fall") return
         clearFish()
+        if (perch) { perch = null; elev = 0 }
         bigReason = "rest"
         toyDir0 = dir
         setMode("toy")
@@ -753,12 +1153,23 @@ ShellRoot {
         function summon(): void { cursorProc.running = true }
         function feed(): void { root.feed() }
         function feeds(): int { return root.feedCount }
+        function hunt(x: int): void { root.ptrX = x; root.dir = x > root.gx + root.catW / 2 ? 1 : -1; root.setMode("stalk") }
+        function back(): void { root.welcomeBack() }       // as if you just came back
+        function stats(): string { return Math.round(root.full) + " " + Math.round(root.mood) }
+        function setStats(f: int, m: int): void { root.full = f; root.mood = m; root.saveState() }
+        function beg(): void { root.lastBegMs = 0; root.maybeBeg() }
+        function music(on: bool): void { root.musicTest = on }
+        function notify(): void { root.lastNotifyMs = 0; root.notified() }
+        function tiredNow(on: bool): void { root.tired = on; if (on) root.tiredSigh() }
+        function system(): string { return JSON.stringify({ music: root.musicOn, battery: root.batteryPct, onBattery: UPower.onBattery, tired: root.tired, lastNotify: root.lastNotifyMs }) }
+        function climb(): bool { return root.climb() }      // up onto a window now
+        function ledges(): string { return JSON.stringify({ perch: root.perch, platforms: root.platforms }) }
         function screenTime(): int { return root.screenSecs }
         function rest(): void { root.remindRest() }         // show the break reminder now
         function state(): string {
             return JSON.stringify({ mode: root.mode, gx: root.gx, elev: root.elev, dir: root.dir,
                                     goal: root.walkGoal, minX: root.minX, maxX: root.maxX,
-                                    hovered: root.hovered })
+                                    hovered: root.hovered, away: root.away, night: root.night, energy: root.energy })
         }
         // set off for another monitor now
         function trip(): void {
@@ -1034,6 +1445,49 @@ ShellRoot {
                 }
             }
 
+            // thought bubble over its head: a fish when hungry, a flat battery when tired
+            Item {
+                id: thought
+                z: 5
+                visible: opacity > 0
+                opacity: root.bubble !== "" && win.catHere && !root.stuffed && root.mode !== "held" ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: 200 } }
+                width: 30 * root.px; height: 20 * root.px
+                x: Math.round(root.localToGX(root.headX) - win.sx0 - width / 2 + root.dir * 6 * root.px)
+                y: Math.round(cat.y - height + 2 * root.px + Math.sin(root.frame / 3) * root.px)
+                Rectangle {                                     // the cloud
+                    width: parent.width; height: parent.height - 6 * root.px
+                    radius: 6 * root.px
+                    color: "#f8f4ec"; border.color: "#3a2c28"; border.width: root.px / 1.5
+                }
+                Repeater {                                      // the little puffs down to its head
+                    model: [[2.4, 1.6], [1.4, 4.2]]
+                    Rectangle {
+                        required property var modelData
+                        width: modelData[0] * root.px * 1.5; height: width; radius: width / 2
+                        x: parent.width / 2 - width / 2 - root.dir * modelData[1] * root.px
+                        y: parent.height - 6 * root.px + modelData[1] * root.px - root.px
+                        color: "#f8f4ec"; border.color: "#3a2c28"; border.width: root.px / 1.5
+                    }
+                }
+                Image {
+                    visible: root.bubble === "fish"
+                    source: "sprites/fish0.png"; smooth: false
+                    width: 18 * root.px * 1.2; height: 7 * root.px * 1.2
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: (parent.height - 6 * root.px - height) / 2
+                }
+                Item {                                          // a nearly flat battery
+                    visible: root.bubble === "battery"
+                    width: 14 * root.px; height: 7 * root.px
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: (parent.height - 6 * root.px - height) / 2
+                    Rectangle { width: parent.width - root.px; height: parent.height; color: "transparent"; border.color: "#3a2c28"; border.width: root.px }
+                    Rectangle { x: parent.width - root.px; y: parent.height / 3; width: root.px; height: parent.height / 3; color: "#3a2c28" }
+                    Rectangle { x: 2 * root.px; y: 2 * root.px; width: 2 * root.px; height: parent.height - 4 * root.px; color: "#e0483e" }
+                }
+            }
+
             // the dried fish
             Image {
                 readonly property real dpr: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
@@ -1171,12 +1625,19 @@ ShellRoot {
                             origin.x: body.width / 2
                             origin.y: body.height
                             xScale: root.sx * root.turnSx
-                            yScale: root.sy * (root.mode === "toy" ? root.toyBodySy : 1)
+                            yScale: root.sy * (root.mode === "toy" ? root.toyBodySy : (root.mode === "stalk" ? 0.86 : root.danceBob))
+                        },
+                        Matrix4x4 {                             // grooving: lean with the feet planted
+                            readonly property real k: root.danceLean * root.shownDir
+                            matrix: Qt.matrix4x4(1, k, 0, -k * body.height,
+                                                 0, 1, 0, 0,
+                                                 0, 0, 1, 0,
+                                                 0, 0, 0, 1)
                         },
                         Rotation {                              // crouch wiggle, pounce tilt
                             origin.x: body.width / 2
                             origin.y: body.height
-                            angle: root.mode === "toy" ? root.toyBodyRot : 0
+                            angle: root.mode === "toy" ? root.toyBodyRot : (root.mode === "stalk" ? root.stalkWiggle : 0)
                         },
                         Rotation {
                             origin.x: (root.shownDir > 0 ? root.heldGrabX : root.spriteW - root.heldGrabX) * root.px
@@ -1269,19 +1730,24 @@ ShellRoot {
             property int delay: 0
             smooth: false
             opacity: 0
-            SequentialAnimation {
+            // Moved in steps, ten a second, not every display frame: the windows are
+            // full-screen, so each step redraws both screens (and Hyprland with them).
+            // Pixel art reads fine stepped. Same paths and timing as before:
+            // 1.4 s rising (ease out), drifting (ease in-out), fading over the last 0.6 s.
+            property int step: 0
+            readonly property int steps: 14
+            Timer {
+                interval: p.step === 0 ? Math.max(1, p.delay) : 100
                 running: true
-                PauseAnimation { duration: p.delay }
-                PropertyAction { target: p; property: "opacity"; value: 1 }
-                ParallelAnimation {
-                    NumberAnimation { target: p; property: "y"; from: p.y0; to: p.y0 - p.rise; duration: 1400; easing.type: Easing.OutCubic }
-                    NumberAnimation { target: p; property: "x"; from: p.x0; to: p.x0 + p.drift; duration: 1400; easing.type: Easing.InOutSine }
-                    SequentialAnimation {
-                        PauseAnimation { duration: 800 }
-                        NumberAnimation { target: p; property: "opacity"; to: 0; duration: 600 }
-                    }
+                repeat: true
+                onTriggered: {
+                    if (p.step >= p.steps) { stop(); p.destroy(); return }
+                    p.step++
+                    const t = p.step / p.steps
+                    p.y = Math.round(p.y0 - p.rise * (1 - Math.pow(1 - t, 3)))
+                    p.x = Math.round(p.x0 + p.drift * (1 - Math.cos(Math.PI * t)) / 2)
+                    p.opacity = t <= 8 / 14 ? 1 : (1 - t) / (6 / 14)
                 }
-                ScriptAction { script: p.destroy() }
             }
         }
     }

@@ -25,6 +25,8 @@ BarWidget {
   property string rest: "120"                         // "off" or minutes; 2 hours unless set
   readonly property var rests: ["off", "30", "60", "120", "180"]
   property string saverTheme: "auto"
+  property int full: -1                               // 0-100, or -1 when unknown (cat hidden)
+  property int mood: -1
   readonly property var themes: ["auto", "plain", "christmas", "newyear", "lantern", "dragonboat", "midautumn", "halloween", "valentine"]
   readonly property var coats: ["ginger", "tuxedo", "white", "calico"]
 
@@ -51,7 +53,7 @@ BarWidget {
              .concat(root.actionArg ? [root.actionArg] : [])
     stdout: StdioCollector { id: result; waitForEnd: true }
     onExited: function(exitCode) {
-      const m = /^(on|off) (ginger|tuxedo|white|calico) rest-(off|30|60|120|180) theme-([a-z]+)$/.exec(result.text.trim())
+      const m = /^(on|off) (ginger|tuxedo|white|calico) rest-(off|30|60|120|180) theme-([a-z]+) stats-(\d+|x)-(\d+|x)$/.exec(result.text.trim())
       if (exitCode !== 0 || !m) {
         root.failed = true
         return
@@ -60,6 +62,8 @@ BarWidget {
       root.coat = m[2]
       root.rest = m[3]
       root.saverTheme = m[4]
+      root.full = m[5] === "x" ? -1 : Number(m[5])
+      root.mood = m[6] === "x" ? -1 : Number(m[6])
     }
   }
 
@@ -111,6 +115,15 @@ BarWidget {
           text: strings.t(root.catOn ? "on" : "off")
           opacity: 0.7
         }
+      }
+
+      // how it is doing
+      Label {
+        visible: root.catOn && root.full >= 0
+        width: parent.width
+        text: strings.t("stats").arg(root.full).arg(root.mood)
+              + "  " + strings.t(root.full < 30 ? "stats.hungry" : (root.mood < 25 ? "stats.sulky" : (root.mood >= 75 ? "stats.happy" : "stats.ok")))
+        opacity: 0.75
       }
 
       // things to do with the cat: six small buttons, two rows of three

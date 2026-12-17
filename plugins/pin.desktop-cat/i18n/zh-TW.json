@@ -38,5 +38,10 @@
   "short.sleep": "睡覺",
   "short.trip": "換螢幕",
   "short.saver": "螢幕",
-  "settings": "設定"
+  "settings": "設定",
+  "stats": "飽足 %1%　心情 %2%",
+  "stats.hungry": "肚子餓了",
+  "stats.sulky": "在鬧彆扭",
+  "stats.happy": "很開心",
+  "stats.ok": "還不錯"
 }

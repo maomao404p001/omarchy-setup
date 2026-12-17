@@ -38,5 +38,10 @@
   "short.sleep": "Nap",
   "short.trip": "Travel",
   "short.saver": "Saver",
-  "settings": "Settings"
+  "settings": "Settings",
+  "stats": "Full %1%  Mood %2%",
+  "stats.hungry": "hungry",
+  "stats.sulky": "sulking",
+  "stats.happy": "happy",
+  "stats.ok": "fine"
 }
