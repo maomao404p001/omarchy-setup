@@ -83,7 +83,18 @@ BarWidget {
     id: monitor
     command: ["python3", "-I", root.scriptPath("monitor.py")]
     running: true
-    stdout: SplitParser { onRead: function(line) { root.readAlert(line) } }
+    // Every screen's bar runs its own monitor.py; all of them show the one
+    // alert.json, so the bars always agree.
+    stdout: SplitParser { onRead: function(line) { alertFile.reload() } }
+  }
+
+  FileView {
+    id: alertFile
+    path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/coolant/alert.json"
+    printErrors: false
+    watchChanges: true
+    onFileChanged: reload()
+    onLoaded: root.readAlert(text())
   }
 
   Process {

@@ -113,9 +113,9 @@ def note_peak(degrees, alerting):
         kept["alerts"], changed = kept.get("alerts", 0) + 1, True
     if changed:
         os.makedirs(RUNTIME, exist_ok=True)
-        with open(path + ".tmp", "w", encoding="utf-8") as handle:
+        with open(path + ".tmp.%d" % os.getpid(), "w", encoding="utf-8") as handle:
             json.dump(kept, handle)
-        os.replace(path + ".tmp", path)
+        os.replace(path + ".tmp.%d" % os.getpid(), path)
 
 
 def note_busy(usage):
@@ -123,17 +123,17 @@ def note_busy(usage):
     tell a Claude session that is working from one that is waiting."""
     os.makedirs(RUNTIME, exist_ok=True)
     path = os.path.join(RUNTIME, "busy.json")
-    with open(path + ".tmp", "w", encoding="utf-8") as handle:
+    with open(path + ".tmp.%d" % os.getpid(), "w", encoding="utf-8") as handle:
         json.dump({str(pid): round(share) for pid, share in usage.items() if share >= 2}, handle)
-    os.replace(path + ".tmp", path)
+    os.replace(path + ".tmp.%d" % os.getpid(), path)
 
 
 def publish(alert):
     os.makedirs(RUNTIME, exist_ok=True)
     target = os.path.join(RUNTIME, "alert.json")
-    with open(target + ".tmp", "w", encoding="utf-8") as handle:
+    with open(target + ".tmp.%d" % os.getpid(), "w", encoding="utf-8") as handle:
         json.dump(alert, handle, ensure_ascii=False)
-    os.replace(target + ".tmp", target)
+    os.replace(target + ".tmp.%d" % os.getpid(), target)
     print(json.dumps(alert, ensure_ascii=False), flush=True)
 
 
