@@ -205,6 +205,33 @@ PanelWindow {
     }
     return out
   }
+  // Background tidying started from the Coolant card: { id, label, state, note }.
+  property var tidyJobs: []
+  FileView {
+    path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/coolant/jobs.json"
+    printErrors: false
+    watchChanges: true
+    onFileChanged: reload()
+    onLoaded: {
+      var parsed = null
+      try { parsed = JSON.parse(text()) } catch (error) {}
+      panel.tidyJobs = parsed && Array.isArray(parsed.jobs) ? parsed.jobs.slice(-8) : []
+    }
+    onLoadFailed: panel.tidyJobs = []
+  }
+  function tidyActiveJob(job) { return !!job && (job.state === "queued" || job.state === "waiting" || job.state === "running") }
+  readonly property bool tidyActive: tidyJobs.some(tidyActiveJob)
+  readonly property string tidyText: {
+    // The ones at work; else the last that finished, while it is recent.
+    var at = tidyJobs.filter(tidyActiveJob)
+    var shown = at.length ? at : tidyJobs.slice(-1)
+    if (!shown.length) return ""
+    return "\u{F00E2} 背景優化　" + shown.slice(0, 3).map(function(job) {
+      var name = String(job.label || job.id || "").slice(0, 20)
+      var how = job.state === "waiting" ? "等它停下來" : job.state === "done" ? "完成" : job.state === "failed" ? "沒做成" : "進行中"
+      return name + "（" + how + "）"
+    }).join("、") + (shown.length > 3 ? " 等 " + shown.length + " 項" : "")
+  }
   readonly property int newCount: sessions.filter(function(one) { return trayOf(one) === "new" }).length
   readonly property int workingCount: sessions.filter(function(one) { return trayOf(one) === "working" }).length
 
@@ -1070,6 +1097,24 @@ PanelWindow {
       font.family: Style.font.family
       font.pixelSize: Style.font.caption
       font.bold: panel.newCount > 0
+    }
+
+    // What the Coolant card (the CPU temperature on the bar) has set going
+    // in the background: tidying up, at the lowest priority. Read from the
+    // jobs file it keeps; a job waiting on a program to stop says so.
+    Text {
+      id: tidyLine
+      textFormat: Text.PlainText
+      visible: panel.tidyText !== ""
+      anchors.right: parent.right
+      anchors.rightMargin: Style.space(20)
+      anchors.baseline: heading.baseline
+      width: Math.min(implicitWidth, parent.width * 0.45)
+      elide: Text.ElideRight
+      text: panel.tidyText
+      color: panel.tidyActive ? "#f0c64a" : Util.alpha(Commons.Color.foreground, 0.55)
+      font.family: Style.font.family
+      font.pixelSize: Style.font.caption
     }
 
     ListView {
