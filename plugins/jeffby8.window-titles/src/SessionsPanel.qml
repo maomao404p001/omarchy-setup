@@ -853,6 +853,27 @@ PanelWindow {
   function solid(step) { set("panelOpacity", Math.max(0.3, Math.min(1, backOpacity + step))) }
   function larger(step) { set("panelZoom", Math.max(0.8, Math.min(2.2, zoom + step))) }
 
+  // Dragged by its top strip: how far from where it would stand, kept as
+  // "panelX" / "panelY" in the same file. Double-click the strip: back home.
+  property real liveX: NaN
+  property real liveY: NaN
+  readonly property real offX: !isNaN(liveX) ? liveX : typeof settings.panelX === "number" ? settings.panelX : 0
+  readonly property real offY: !isNaN(liveY) ? liveY : typeof settings.panelY === "number" ? settings.panelY : 0
+  function keepPlace() {
+    if (isNaN(liveX)) return
+    var next = {}
+    for (var key in settings) next[key] = settings[key]
+    next.panelX = Math.round(liveX)
+    next.panelY = Math.round(liveY)
+    settings = next
+    settingsFile.setText(JSON.stringify(next, null, 2) + "\n")
+    liveX = NaN
+    liveY = NaN
+  }
+  function homePlace() { liveX = 0; liveY = 0; keepPlace() }
+  onOffXChanged: if (shownNow) Qt.callLater(place)
+  onOffYChanged: if (shownNow) Qt.callLater(place)
+
   // The pointer moved onto a row goes to it. Only when the pointer itself
   // moves: a row sliding under a pointer left lying there is not that.
   property var hoverAt: null
@@ -984,8 +1005,10 @@ PanelWindow {
     // Drawn larger from the edge it stands at, so that edge stays put; a
     // window is filled from its corner.
     transformOrigin: panel.windowed ? Item.TopLeft : panel.side < 0 ? Item.Left : panel.side > 0 ? Item.Right : Item.Center
-    x: panel.windowed ? 0 : panel.side < 0 ? Style.space(20) : panel.side > 0 ? parent.width - width - Style.space(20) : Math.round((parent.width - width) / 2)
+    x: panel.windowed ? 0 : (panel.side < 0 ? Style.space(20) : panel.side > 0 ? parent.width - width - Style.space(20) : Math.round((parent.width - width) / 2))
+      + Math.max(-parent.width / 2, Math.min(parent.width / 2, panel.offX))
     y: panel.windowed ? 0 : Math.round((parent.height - height) / 2)
+      + Math.max(-parent.height / 2 + Style.space(40), Math.min(parent.height / 2 - Style.space(40), panel.offY))
     // No wider than the list and a column that reads well: a line as long
     // as a phone's, not the screen's. A window is filled.
     scale: panel.zoom
@@ -996,6 +1019,32 @@ PanelWindow {
     border.color: Commons.Color.foreground
 
     MouseArea { anchors.fill: parent; onClicked: field.forceActiveFocus() }
+
+    // The top strip: hold and drag to move the card anywhere.
+    MouseArea {
+      id: grip
+      enabled: !panel.windowed
+      width: parent.width
+      height: heading.y + heading.height + Style.space(8)
+      cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+      property point start: Qt.point(0, 0)
+      property real fromX: 0
+      property real fromY: 0
+      onPressed: function(mouse) {
+        start = mapToItem(null, mouse.x, mouse.y)
+        fromX = panel.offX
+        fromY = panel.offY
+        field.forceActiveFocus()
+      }
+      onPositionChanged: function(mouse) {
+        if (!pressed) return
+        var at = mapToItem(null, mouse.x, mouse.y)
+        panel.liveX = fromX + at.x - start.x
+        panel.liveY = fromY + at.y - start.y
+      }
+      onReleased: panel.keepPlace()
+      onDoubleClicked: panel.homePlace()
+    }
 
     Text {
       id: heading
@@ -1802,6 +1851,8 @@ PanelWindow {
               panel.larger(0.1)
             } else if (control && event.key === Qt.Key_Minus) {
               panel.larger(-0.1)
+            } else if (control && event.key === Qt.Key_0) {
+              panel.set("panelZoom", 1)
             } else if (control && event.key === Qt.Key_BracketRight) {
               panel.solid(0.04)
             } else if (control && event.key === Qt.Key_BracketLeft) {
@@ -1838,7 +1889,7 @@ PanelWindow {
       readonly property var everyday: ["↑↓ 換對話", "Alt+↑↓ 捲回覆", "Ctrl+R 已讀", "Shift+Tab 回剛剛那個", "Ctrl+N 新對話", "Ctrl+W 關掉", "Enter 沒打字就前往"]
       readonly property var keys: panel.more
         ? acting.map(function (t) { return { text: t, dim: false } }).concat(everyday.map(function (t) { return { text: t, dim: true } }))
-        : ["Enter 回覆", "Tab 下個沒讀的", "Ctrl+K 全部按鍵", "Esc 離開"].map(function (t) { return { text: t, dim: true } })
+        : ["Enter 回覆", "Tab 下個沒讀的", "拖上緣移動", "Ctrl+滾輪 縮放", "Ctrl+K 全部按鍵", "Esc 離開"].map(function (t) { return { text: t, dim: true } })
       Repeater {
         model: hint.keys
         Text {
@@ -1850,6 +1901,17 @@ PanelWindow {
           font.family: Style.font.family
           font.pixelSize: Style.font.caption
         }
+      }
+    }
+
+    // Ctrl + the wheel, anywhere on the card: larger or smaller. Without
+    // Ctrl the wheel goes on to what is under it.
+    MouseArea {
+      anchors.fill: parent
+      acceptedButtons: Qt.NoButton
+      onWheel: function(wheel) {
+        if (!(wheel.modifiers & Qt.ControlModifier)) { wheel.accepted = false; return }
+        panel.larger(wheel.angleDelta.y > 0 ? 0.1 : -0.1)
       }
     }
   }
