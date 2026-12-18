@@ -1272,33 +1272,6 @@ PanelWindow {
       y: hint.y - height - Style.space(12)
       spacing: Style.space(10)
       Rectangle {
-        anchors.verticalCenter: parent.verticalCenter
-        width: imWord.implicitWidth + Style.space(28)
-        height: imWord.implicitHeight + Style.space(12)
-        radius: Style.space(4)
-        color: panel.imLatin ? "transparent" : Commons.Color.accent
-        border.width: Math.max(1, Style.space(2))
-        border.color: panel.imLatin ? Commons.Color.foreground : Commons.Color.accent
-        Text {
-          id: imWord
-          textFormat: Text.PlainText
-          anchors.centerIn: parent
-          text: panel.imLatin ? "英文" : "中文"
-          color: panel.imLatin ? Commons.Color.foreground : Commons.Color.background
-          font.family: Style.font.family
-          font.pixelSize: Math.round(Style.font.body * 1.35)
-          font.bold: true
-        }
-      }
-      Text {
-        textFormat: Text.PlainText
-        anchors.verticalCenter: parent.verticalCenter
-        text: panel.imLatin ? "左 Shift 切中文" : "左 Shift 切英文"
-        color: Util.alpha(Commons.Color.foreground, 0.5)
-        font.family: Style.font.family
-        font.pixelSize: Style.font.caption
-      }
-      Rectangle {
         visible: panel.capsOn
         anchors.verticalCenter: parent.verticalCenter
         width: capsWord.implicitWidth + Style.space(14)
