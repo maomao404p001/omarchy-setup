@@ -16,7 +16,7 @@ BarWidget {
   implicitHeight: icon.implicitHeight
 
   readonly property int minSize: 10
-  readonly property int maxSize: 24
+  readonly property int maxSize: 26
   readonly property int defaultSize: 12
 
   property bool popupOpen: false

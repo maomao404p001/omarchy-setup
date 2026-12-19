@@ -2,7 +2,7 @@
 """Read or set [font] base-size in ~/.config/omarchy/shell.toml.
 
   bar_size.py get        -> prints the current size
-  bar_size.py set <n>    -> writes it (10..24), prints the new size
+  bar_size.py set <n>    -> writes it (10..26), prints the new size
 Other lines of the file are kept as they are.
 """
 import os
@@ -11,7 +11,7 @@ import sys
 import tempfile
 
 PATH = os.path.expanduser("~/.config/omarchy/shell.toml")
-DEFAULT, LO, HI = 12, 10, 24
+DEFAULT, LO, HI = 12, 10, 26
 KEY = re.compile(r"^\s*base-size\s*=\s*(\d+)")
 SECTION = re.compile(r"^\s*\[([^\]]+)\]")
 
