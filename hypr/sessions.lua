@@ -25,3 +25,11 @@ o.rebind("SUPER + W", "Close window", function()
     [[sh -c '"$HOME/.config/omarchy/plugins/jeffby8.window-titles/helper/sessions" close %s || hyprctl dispatch "hl.dsp.window.close({ window = \"address:%s\" })"']],
     address, address))
 end)
+
+-- Room between the bar and the windows' top edges: the plugin's labels sit
+-- there, above each window, rather than over its top (a browser's tabs).
+hl.config({
+  general = {
+    gaps_out = { top = 44, right = 10, bottom = 10, left = 10 },
+  },
+})

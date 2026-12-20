@@ -68,8 +68,10 @@ PanelWindow {
 
   readonly property int pillLeft: !info || !home ? 0
     : Math.max(home.x, Math.min(home.x + home.width - pillWidth, info.x + Math.round((info.width - pillWidth) / 2)))
+  // In the gap above the window (looknfeel.lua leaves room for it), clear of
+  // the browser's tabs.
   readonly property int pillTop: !info || !home ? 0
-    : Math.max(home.y, Math.min(home.y + home.height - pillHeight, info.y))
+    : Math.max(home.y, Math.min(home.y + home.height - pillHeight, info.y - pillHeight - Style.space(3)))
 
   screen: home
   visible: !!service && service.titlesShown && !!info && !!home && info.title !== "" && !info.covered && !service.isMoving(address)
