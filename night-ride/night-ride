@@ -1,0 +1,14 @@
+#!/bin/bash
+# Open World Night Ride across both screens. Start it with: hyprctl eval 'hl.exec_cmd("night-ride")'
+here=$(dirname "$(readlink -f "$0")")
+game() { hyprctl clients -j | jq -r '[.[]|select(.class|test("night-ride"))][0].address // empty'; }
+[ -n "$(game)" ] || "$here/night-ride-chrome" >/dev/null 2>&1 &
+for _ in $(seq 40); do a=$(game); [ -n "$a" ] && break; sleep .5; done
+[ -n "$a" ] || exit 1
+sleep 1
+read -r x y w h < <(hyprctl monitors -j | jq -r '[(map(.x)|min),(map(.y)|min),((map(.x+.width/.scale)|max)-(map(.x)|min)),(map(.height/.scale)|min)]|map(floor)|join(" ")')
+win="window = \"address:$a\""
+for d in "float({ action = \"on\", $win })" "resize({ x = $w, y = $h, $win })" "move({ x = $x, y = $y, $win })"; do
+  hyprctl eval "hl.dispatch(hl.dsp.window.$d)" >/dev/null
+done
+wait

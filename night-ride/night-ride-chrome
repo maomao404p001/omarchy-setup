@@ -1,0 +1,9 @@
+#!/bin/bash
+# World Night Ride in its own Chrome profile, with WebGPU on the NVIDIA card
+if [ "${NR_NV:-1}" = 1 ]; then export __NV_PRIME_RENDER_OFFLOAD=1 __VK_LAYER_NV_optimus=NVIDIA_only __GLX_VENDOR_LIBRARY_NAME=nvidia; fi
+exec /opt/google/chrome/chrome --user-data-dir="$HOME/.local/share/night-ride/profile" \
+  --no-first-run --no-default-browser-check --disable-extensions --autoplay-policy=no-user-gesture-required --class=night-ride \
+  --ozone-platform="${NR_OZONE:-x11}" --enable-unsafe-webgpu --ignore-gpu-blocklist \
+  --enable-features="${NR_FEAT-Vulkan,VulkanFromANGLE,DefaultANGLEVulkan}" \
+  --remote-debugging-port=9333 --remote-debugging-address=127.0.0.1 \
+  --app=https://world-night-ride.pages.dev/

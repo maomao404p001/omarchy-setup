@@ -1,0 +1,12 @@
+[Unit]
+Description=Phone gamepad for World Night Ride (127.0.0.1:8789, https .../ride)
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/bin/node %h/Projects/omarchy-setup/night-ride/server.mjs
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target
